@@ -73,3 +73,7 @@ body.presenting { --topbar-h: 0px; --footer-h: 0px; }
 .pr-ctrl .btn { height: 44px; min-width: 48px; font-size: 18px; }
 .pr-ctrl #prExit { font-size: 14px; }
 @media (max-width: 700px) { .pr-card { left: 12px; right: 12px; bottom: 76px; width: auto; padding: 16px; } .pr-ctrl { left: 12px; right: 12px; bottom: 16px; justify-content: center; } }
+
+.scar-key .pop-toggle { flex-basis: 100%; display: flex; align-items: center; gap: 7px; color: var(--text); cursor: pointer; }
+.scar-key .pop-toggle small { color: var(--muted); }
+.scar-key .pop-toggle input { accent-color: var(--brand); }

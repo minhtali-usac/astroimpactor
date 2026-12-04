@@ -36,7 +36,7 @@ const els = {
   diameter: $('iDiameter'), unit: $('iUnit'), comp: $('iComp'), vel: $('iVel'), angle: $('iAngle'),
   lat: $('iLat'), lng: $('iLng'), depth: $('iDepth'), target: $('iTarget'),
 };
-const state = { density: 2750, target: 'water', targetAuto: true, layers: {}, result: null, landed: false, scenario: null };
+const state = { popLayer: true, density: 2750, target: 'water', targetAuto: true, layers: {}, result: null, landed: false, scenario: null };
 
 els.comp.innerHTML = COMPOSITIONS.map(c => `<option value="${c.rho}" ${c.rho === 2750 ? 'selected' : ''}>${c.label} — ${fmt.num(c.rho)} kg/m³</option>`).join('')
   + `<option value="custom">Tuỳ chỉnh…</option>`;
@@ -174,7 +174,8 @@ const DEFAULT_LAYERS = { cavity: true, crater: true, fireball: true, op20: true,
 function drawZones() {
   const r = state.result, p = r?.p;
   document.body.classList.toggle('zones-on', !!(r && state.landed));
-  if (!r || !state.landed) { world.polygonsData([]); zoneLabels = []; refreshHtml(); return; }
+  if (!r || !state.landed) { world.polygonsData([]); world.hexBinPointsData([]); zoneLabels = []; refreshHtml(); return; }
+  drawPopHex(r);
   const zones = r.zones.filter(z => state.layers[z.id] ?? DEFAULT_LAYERS[z.id]).sort((a, b) => b.radius - a.radius);
   const polys = zones.map((z, i) => {
     const km = Math.min(z.radius / 1000, 15000);
@@ -205,6 +206,52 @@ world
   .ringMaxRadius('maxR').ringPropagationSpeed('speed').ringRepeatPeriod('repeat').ringAltitude(0.003);
 
 const SCAR_ZONES = new Set(['crater', 'cavity', 'fireball']);
+// ---------------------------------------------------------------------------
+//  Lớp dân cư dạng lục giác: cột cao theo số dân đô thị, màu theo mức tàn phá
+// ---------------------------------------------------------------------------
+function popZoneOf(r, dkm) {
+  const z = r.zones.filter(z => (z.group === 'blast' || z.group === 'thermal' || z.id === 'fireball' || z.id === 'crater') && z.radius / 1000 >= dkm)
+    .sort((a, b) => a.radius - b.radius)[0];
+  return z || null;
+}
+function drawPopHex(r) {
+  const p = r.p;
+  if (!POP || !state.popLayer) { world.hexBinPointsData([]); return; }
+  const outer = Math.max(0, ...r.zones.filter(z => z.group === 'blast' || z.group === 'thermal').map(z => z.radius)) / 1000;
+  if (outer < 1) { world.hexBinPointsData([]); return; }
+  const pts = [];
+  for (let i = 0; i < POP.n.length; i++) {
+    const d = haversineKm(p.lat, p.lng, POP.lat[i], POP.lng[i]);
+    if (d <= outer) pts.push({ lat: POP.lat[i], lng: POP.lng[i], n: POP.n[i] });
+  }
+  // ô lục giác H3 to/nhỏ theo bán kính vùng ảnh hưởng (cạnh ≈ 160 / 60 / 22 / 8,5 / 3,2 km)
+  const res = outer > 3000 ? 2 : outer > 800 ? 3 : outer > 200 ? 4 : outer > 60 ? 5 : 6;
+  const maxW = Math.max(1, ...pts.map(q => q.n));
+  const hz = new Map();
+  world
+    .hexBinResolution(res).hexBinMerge(false).hexTransitionDuration(600).hexMargin(0.15)
+    .hexBinPointLat('lat').hexBinPointLng('lng').hexBinPointWeight('n')
+    .hexAltitude(h => 0.004 + 0.06 * Math.log1p(h.sumWeight) / Math.log1p(maxW))
+    .hexTopColor(h => { const z = zoneFor(h); return z ? hexA(z.color, 0.95) : 'rgba(200,200,200,0.8)'; })
+    .hexSideColor(h => { const z = zoneFor(h); return z ? hexA(z.color, 0.45) : 'rgba(200,200,200,0.3)'; })
+    .hexLabel(h => {
+      const c = centerOf(h), d = haversineKm(p.lat, p.lng, c.lat, c.lng), z = zoneFor(h);
+      return `<div class="g-tip"><b>👥 ${fmt.people(h.sumWeight)}</b> dân đô thị<br>cách tâm ${fmt.num(d)} km${z ? `<br>${z.label}` : ''}</div>`;
+    })
+    .hexBinPointsData(pts);
+  // tâm ô = trung bình các điểm dân cư theo trọng số
+  function centerOf(h) {
+    let la = 0, ln = 0, w = 0;
+    for (const q of h.points) { la += q.lat * q.n; ln += q.lng * q.n; w += q.n; }
+    return { lat: la / (w || 1), lng: ln / (w || 1) };
+  }
+  function zoneFor(h) {
+    if (!hz.has(h.h3Idx)) { const c = centerOf(h); hz.set(h.h3Idx, popZoneOf(r, haversineKm(p.lat, p.lng, c.lat, c.lng))); }
+    return hz.get(h.h3Idx);
+  }
+}
+world.onHexClick((_, __, c) => c && pickLocation(c));
+
 function hexA(hex, a) {
   const c = new THREE.Color(hex);
   return `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${a})`;
@@ -245,6 +292,7 @@ function renderResults() {
       <span><i style="background:#0b0806;box-shadow:inset 0 0 0 2px #ff6a1a"></i>Cháy rụi</span>
       <span><i style="background:#4a3020"></i>Đổ sập (5 psi)</span>
       <span><i style="background:#8f8678"></i>Phủ tro (1 psi)</span>
+      <label class="pop-toggle"><input type="checkbox" id="popLayer" ${state.popLayer ? 'checked' : ''}> Cột lục giác dân cư <small>(cao = đông dân, màu = mức tàn phá)</small></label>
       <em>${scars.length} / ${MAX_SCARS} hố trên bản đồ — thả tiếp để so sánh, bấm <b>↺ Xoá hết</b> để làm lại.</em>
       ${state.scarBoosted ? '<em>Vết được phóng đại để dễ nhìn — vòng viền là bán kính thật.</em>' : ''}
     </div>` : ''}
@@ -283,6 +331,7 @@ function renderResults() {
     <div class="section"><button class="btn btn-block" id="methodBtn">📐 Phương pháp & công thức</button></div>`;
 
   $('methodBtn').addEventListener('click', () => openModal('methodModal'));
+  $('popLayer')?.addEventListener('change', e => { state.popLayer = e.target.checked; drawPopHex(r); });
   $('results').querySelectorAll('.zone').forEach(el => el.addEventListener('click', () => {
     const id = el.dataset.z;
     state.layers[id] = !(state.layers[id] ?? DEFAULT_LAYERS[id]);
@@ -300,7 +349,7 @@ function onParamChange() {
   r.p = p;
   r.zones = zonesFrom(r);
   state.result = r;
-  if (state.landed) { state.landed = false; world.polygonsData([]); zoneLabels = []; refreshHtml(); }
+  if (state.landed) { state.landed = false; world.polygonsData([]); world.hexBinPointsData([]); zoneLabels = []; refreshHtml(); }
   clearTimeout(renderTimer);
   renderTimer = setTimeout(renderResults, 60); // gom các lần kéo thanh trượt liên tiếp
 }
@@ -389,7 +438,7 @@ function clearImpact() {
   fx.clear();
   world.ringsData([]);
   state.landed = false;
-  world.polygonsData([]);
+  world.polygonsData([]); world.hexBinPointsData([]);
   zoneLabels = [];
 }
 
