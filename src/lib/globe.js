@@ -26,14 +26,21 @@ export const landReady = import('world-atlas/land-50m.json').then(m => {
 /** true = đất liền, false = đại dương, null = chưa có dữ liệu */
 export const isLand = (lat, lng) => (landMulti ? pointInMultiPolygon(lng, lat, landMulti) : null);
 
+export const MAX_SCARS = 8;
+
 function makeMaterial(sunDir, aniso = 8) {
   const loader = new THREE.TextureLoader();
   const t = (u, srgb = true) => { const x = loader.load(u); if (srgb) x.colorSpace = THREE.SRGBColorSpace; x.anisotropy = aniso; return x; };
   return new THREE.ShaderMaterial({
     uniforms: { dayMap: { value: t(earthDay) }, nightMap: { value: t(earthNight) }, specMap: { value: t(earthSpec, false) }, sunDir: { value: sunDir },
-      // Vết tàn phá sau va chạm (bán kính tính bằng radian góc tâm)
-      uImpOn: { value: 0 }, uImpDir: { value: new THREE.Vector3(0, 1, 0) }, uImpE: { value: new THREE.Vector3(1, 0, 0) }, uImpN: { value: new THREE.Vector3(0, 0, 1) },
-      uRad: { value: new THREE.Vector4() }, uProg: { value: 1 }, uHeat: { value: 0 }, uWater: { value: 0 }, uCrater: { value: 0 } },
+      // Vết tàn phá sau va chạm — tối đa MAX_SCARS hố cùng lúc (bán kính: radian góc tâm)
+      uCount: { value: 0 },
+      uImpDir: { value: Array.from({ length: MAX_SCARS }, () => new THREE.Vector3(0, 1, 0)) },
+      uImpE: { value: Array.from({ length: MAX_SCARS }, () => new THREE.Vector3(1, 0, 0)) },
+      uImpN: { value: Array.from({ length: MAX_SCARS }, () => new THREE.Vector3(0, 0, 1)) },
+      uRad: { value: Array.from({ length: MAX_SCARS }, () => new THREE.Vector4()) },
+      // (tiến độ lan, độ nóng, là nước, có hố)
+      uState: { value: Array.from({ length: MAX_SCARS }, () => new THREE.Vector4()) } },
     vertexShader: /* glsl */`
       varying vec2 vUv; varying vec3 vN; varying vec3 vView;
       void main() {
@@ -45,7 +52,8 @@ function makeMaterial(sunDir, aniso = 8) {
       }`,
     fragmentShader: /* glsl */`
       uniform sampler2D dayMap, nightMap, specMap; uniform vec3 sunDir;
-      uniform float uImpOn, uProg, uHeat, uWater, uCrater; uniform vec3 uImpDir, uImpE, uImpN; uniform vec4 uRad;
+      #define MAX_SCARS ${MAX_SCARS}
+      uniform int uCount; uniform vec3 uImpDir[MAX_SCARS], uImpE[MAX_SCARS], uImpN[MAX_SCARS]; uniform vec4 uRad[MAX_SCARS], uState[MAX_SCARS];
       varying vec2 vUv; varying vec3 vN; varying vec3 vView;
       float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       float vnoise(vec3 x) {
@@ -54,22 +62,17 @@ function makeMaterial(sunDir, aniso = 8) {
                    mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
       }
       float fbm(vec3 x) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vnoise(x); x *= 2.03; a *= 0.5; } return s; }
-      void main() {
-        vec3 n = normalize(vN);
-        float d = dot(n, sunDir);
-        float dayMix = smoothstep(-0.1, 0.15, d);
-        vec3 day = texture2D(dayMap, vUv).rgb * (0.35 + 0.85 * max(d, 0.0));
-        vec3 night = texture2D(nightMap, vUv).rgb * vec3(1.5, 1.3, 1.0) + vec3(0.012, 0.018, 0.035);
-        vec3 glowAdd = vec3(0.0);
-        if (uImpOn > 0.5) {
+      void applyScar(vec3 n, vec3 uImpDir, vec3 uImpE, vec3 uImpN, vec4 uRad, vec4 st, float seed, float dayMix, inout vec3 day, inout vec3 night, inout vec3 glowAdd) {
+          float uProg = st.x, uHeat = st.y, uWater = st.z, uCrater = st.w;
+          if (dot(n, uImpDir) < cos(min(uRad.w * 1.4, 3.1))) return;   // ngoài vùng ảnh hưởng ⇒ bỏ qua
           // toạ độ cục bộ quanh điểm va chạm
           float ang = acos(clamp(dot(n, uImpDir), -1.0, 1.0));
           float rC = uRad.x * uProg, rF = uRad.y * uProg, rB = uRad.z * uProg, rM = uRad.w * uProg;
           vec3 tq = n - uImpDir * dot(n, uImpDir);
           float phi = atan(dot(tq, uImpN), dot(tq, uImpE));
           float sc = 1.0 / max(uRad.y, 1e-4);              // tần số nhiễu theo kích thước vết
-          float nz = fbm(n * sc * 3.0), nz2 = fbm(n * sc * 9.0 + 7.0);
-          float rays = pow(vnoise(vec3(phi * 7.0, 1.3, 2.1)) * 0.6 + vnoise(vec3(phi * 23.0, 4.0, 1.0)) * 0.4, 2.5);
+          float nz = fbm(n * sc * 3.0 + seed), nz2 = fbm(n * sc * 9.0 + 7.0 + seed);
+          float rays = pow(vnoise(vec3(phi * 7.0, 1.3 + seed, 2.1)) * 0.6 + vnoise(vec3(phi * 23.0, 4.0 + seed, 1.0)) * 0.4, 2.5);
           float edge = 0.72 + 0.56 * nz;                      // mép rách, không tròn đều
           vec3 lum = vec3(dot(day, vec3(0.3, 0.59, 0.11)));
           // 4) vùng 1 psi: bụi tro phủ, màu nhạt đi
@@ -83,7 +86,7 @@ function makeMaterial(sunDir, aniso = 8) {
           night = mix(night, vec3(0.0), mB);
           // 2) quả cầu lửa: đất cháy đen, nứt nẻ đỏ rực
           float mF = 1.0 - smoothstep(rF * edge * 0.88, rF * edge, ang);
-          float crack = pow(1.0 - abs(fbm(n * sc * 14.0) * 2.0 - 1.0), 10.0);
+          float crack = pow(1.0 - abs(fbm(n * sc * 14.0 + seed) * 2.0 - 1.0), 10.0);
           day = mix(day, vec3(0.035, 0.025, 0.02) + 0.05 * nz2, mF);
           glowAdd += mF * crack * vec3(1.0, 0.32, 0.05) * (0.25 + 1.4 * uHeat);
           glowAdd += mF * (1.0 - ang / max(rF, 1e-5)) * vec3(1.0, 0.45, 0.1) * 0.5 * uHeat;
@@ -105,14 +108,19 @@ function makeMaterial(sunDir, aniso = 8) {
             day += rim * (uWater > 0.5 ? vec3(0.8, 0.9, 1.0) : vec3(0.45, 0.36, 0.28)) * (0.6 - 0.4 * sunSide);
             if (uWater < 0.5) glowAdd += inside * (1.0 - t) * vec3(1.0, 0.4, 0.06) * (0.35 + 1.6 * uHeat) * (0.6 + 0.6 * nz2);
           }
-        }
-        // phía đêm: vẫn thấy vùng tàn phá nhờ ánh lửa cháy âm ỉ
-        if (uImpOn > 0.5) {
-          float ang2 = acos(clamp(dot(n, uImpDir), -1.0, 1.0));
-          float e2 = 0.72 + 0.56 * fbm(n / max(uRad.y, 1e-4) * 3.0);
-          float b2 = 1.0 - smoothstep(uRad.z * uProg * e2 * 0.9, uRad.z * uProg * e2, ang2);
-          float l2 = 1.0 - smoothstep(uRad.w * uProg * e2 * 0.92, uRad.w * uProg * e2, ang2);
-          glowAdd += (1.0 - dayMix) * (b2 * vec3(0.16, 0.05, 0.015) * (0.5 + uHeat) + (l2 - b2) * vec3(0.05, 0.045, 0.04));
+          // phía đêm: vẫn thấy vùng tàn phá nhờ ánh lửa cháy âm ỉ
+          glowAdd += (1.0 - dayMix) * (mB * vec3(0.16, 0.05, 0.015) * (0.5 + uHeat) + (mM - mB) * vec3(0.05, 0.045, 0.04));
+      }
+      void main() {
+        vec3 n = normalize(vN);
+        float d = dot(n, sunDir);
+        float dayMix = smoothstep(-0.1, 0.15, d);
+        vec3 day = texture2D(dayMap, vUv).rgb * (0.35 + 0.85 * max(d, 0.0));
+        vec3 night = texture2D(nightMap, vUv).rgb * vec3(1.5, 1.3, 1.0) + vec3(0.012, 0.018, 0.035);
+        vec3 glowAdd = vec3(0.0);
+        for (int i = 0; i < MAX_SCARS; i++) {
+          if (i >= uCount) break;
+          applyScar(n, uImpDir[i], uImpE[i], uImpN[i], uRad[i], uState[i], float(i) * 17.3, dayMix, day, night, glowAdd);
         }
         vec3 col = mix(night, day, dayMix) + glowAdd;
         vec3 h = normalize(sunDir + vView);
@@ -212,18 +220,27 @@ export function createEarthGlobe(el, opts = {}) {
 
   return {
     world, R, sunDir, material, islandPoints,
-    /** Hiện vết tàn phá. radii (radian): {crater, fireball, blast, light}; tuỳ chọn water. */
-    setScar(lat, lng, radii, { water = false } = {}) {
+    /** Thêm một vết tàn phá, trả về chỉ số. radii (radian): {crater, fireball, blast, light}.
+     *  Quá MAX_SCARS thì vết cũ nhất bị bỏ. */
+    addScar(lat, lng, radii, { water = false } = {}) {
       const u = material.uniforms;
+      if (u.uCount.value >= MAX_SCARS) {
+        for (const k of ['uImpDir', 'uImpE', 'uImpN', 'uRad', 'uState']) u[k].value.push(u[k].value.shift());
+        u.uCount.value = MAX_SCARS - 1;
+      }
+      const i = u.uCount.value++;
       const c = this.vec(lat, lng).normalize();
       const nn = this.vec(Math.min(lat + 0.5, 89.9), lng).normalize();
       const N = nn.sub(c.clone().multiplyScalar(nn.dot(c))).normalize();
-      u.uImpDir.value.copy(c); u.uImpN.value.copy(N); u.uImpE.value.crossVectors(N, c).normalize();
-      u.uRad.value.set(radii.crater || 0, radii.fireball, radii.blast, radii.light);
-      u.uCrater.value = radii.crater ? 1 : 0; u.uWater.value = water ? 1 : 0;
-      u.uImpOn.value = 1;
+      u.uImpDir.value[i].copy(c); u.uImpN.value[i].copy(N); u.uImpE.value[i].crossVectors(N, c).normalize();
+      u.uRad.value[i].set(radii.crater || 0, radii.fireball, radii.blast, radii.light);
+      u.uState.value[i].set(0, 1, water ? 1 : 0, radii.crater ? 1 : 0);
+      return i;
     },
-    clearScar() { material.uniforms.uImpOn.value = 0; },
+    /** cập nhật tiến độ lan (0–1) và độ nóng (0–1) của vết thứ i */
+    setScarState(i, prog, heat) { const v = material.uniforms.uState.value[i]; v.x = prog; v.y = heat; },
+    scarCount() { return material.uniforms.uCount.value; },
+    clearScars() { material.uniforms.uCount.value = 0; },
     setExtraHtml(list) { extra = list; applyHtml(); },
     /** toạ độ three.js của (lat, lng, độ cao theo bán kính) */
     vec(lat, lng, alt = 0, out = new THREE.Vector3()) { const c = world.getCoords(lat, lng, alt); return out.set(c.x, c.y, c.z); },

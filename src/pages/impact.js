@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { computeImpact, energyComparison, TARGETS } from '../lib/impact.js';
 import { geodesicRing, destination, haversineKm, normLng } from '../lib/geo.js';
 import { HISTORIC_EVENTS, COMPOSITIONS, CITIES } from '../lib/places.js';
-import { createEarthGlobe, isLand, landReady } from '../lib/globe.js';
+import { createEarthGlobe, isLand, landReady, MAX_SCARS } from '../lib/globe.js';
 import * as fmt from '../lib/format.js';
 import { initBuddy } from '../mascot/buddy.js';
 import { mountTopbar, initTooltips, initRanges, paintRange, initCollapsibles, initModals, openModal, toast, loader as makeLoader } from '../lib/ui.js';
@@ -244,6 +244,7 @@ function renderResults() {
       <span><i style="background:#0b0806;box-shadow:inset 0 0 0 2px #ff6a1a"></i>Cháy rụi</span>
       <span><i style="background:#4a3020"></i>Đổ sập (5 psi)</span>
       <span><i style="background:#8f8678"></i>Phủ tro (1 psi)</span>
+      <em>${scars.length} / ${MAX_SCARS} hố trên bản đồ — thả tiếp để so sánh, bấm <b>↺ Xoá hết</b> để làm lại.</em>
       ${state.scarBoosted ? '<em>Vết được phóng đại để dễ nhìn — vòng viền là bán kính thật.</em>' : ''}
     </div>` : ''}
     <div class="section">
@@ -298,7 +299,7 @@ function onParamChange() {
   r.p = p;
   r.zones = zonesFrom(r);
   state.result = r;
-  if (state.landed) { state.landed = false; hideScar(); world.polygonsData([]); zoneLabels = []; refreshHtml(); }
+  if (state.landed) { state.landed = false; world.polygonsData([]); zoneLabels = []; refreshHtml(); }
   clearTimeout(renderTimer);
   renderTimer = setTimeout(renderResults, 60); // gom các lần kéo thanh trượt liên tiếp
 }
@@ -337,6 +338,7 @@ let anim = null;
 //  Vùng quá nhỏ để thấy được thì phóng đại tới kích thước tối thiểu.
 // ---------------------------------------------------------------------------
 let scarRaf = 0;
+const scars = [];   // {i, t0} — mỗi lần thả để lại một vết, giữ tới MAX_SCARS vết
 function showScar(r, p) {
   const rad = m => (m || 0) / 6_371_000;
   const c0 = r.isAirburst ? 0 : rad(r.water ? r.water.cavityDiameter / 2 : r.crater?.diameter / 2);
@@ -346,22 +348,24 @@ function showScar(r, p) {
   const blast = Math.max(op(5), fireball * 1.8, 0.022);
   const light = Math.min(Math.max(op(1), blast * 1.6, 0.04), 2.6);
   state.scarBoosted = rad(r.fireballRadius) < 0.014 || op(5) < 0.022;
-  G.setScar(p.lat, p.lng, { crater, fireball, blast, light }, { water: !!r.water });
-  const u = G.material.uniforms, t0 = performance.now();
+  if (G.scarCount() >= MAX_SCARS) { scars.shift(); scars.forEach(sc => sc.i--); }
+  scars.push({ i: G.addScar(p.lat, p.lng, { crater, fireball, blast, light }, { water: !!r.water }), t0: performance.now() });
   cancelAnimationFrame(scarRaf);
   const tick = now => {
-    const t = (now - t0) / 1000;
-    u.uProg.value = 1 - Math.pow(1 - Math.min(1, t / 2.2), 3);
-    u.uHeat.value = 0.12 + 0.88 * Math.exp(-t / 5);
-    if (t < 25 && u.uImpOn.value) scarRaf = requestAnimationFrame(tick);
+    let busy = false;
+    for (const sc of scars) {
+      const t = (now - sc.t0) / 1000;
+      G.setScarState(sc.i, 1 - Math.pow(1 - Math.min(1, t / 2.2), 3), 0.12 + 0.88 * Math.exp(-t / 5));
+      if (t < 25) busy = true;
+    }
+    if (busy) scarRaf = requestAnimationFrame(tick);
   };
   scarRaf = requestAnimationFrame(tick);
 }
-function hideScar() { cancelAnimationFrame(scarRaf); G.clearScar(); }
+function hideScars() { cancelAnimationFrame(scarRaf); scars.length = 0; G.clearScars(); }
 
 function clearImpact() {
   anim = null;
-  hideScar();
   fx.clear();
   world.ringsData([]);
   state.landed = false;
@@ -507,7 +511,7 @@ function explode(a) {
 }
 
 $('launch').addEventListener('click', () => { if (!anim) launch(); });
-$('reset').addEventListener('click', () => { clearImpact(); refreshHtml(); renderResults(); $('launch').disabled = false; });
+$('reset').addEventListener('click', () => { clearImpact(); hideScars(); refreshHtml(); renderResults(); $('launch').disabled = false; });
 $('share').addEventListener('click', async () => {
   const p = params();
   const u = new URL(location.href);
