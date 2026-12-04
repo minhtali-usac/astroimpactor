@@ -195,13 +195,15 @@ world
   .polygonGeoJsonGeometry('geometry')
   .polygonAltitude(d => d.properties.alt)
   // Vùng rất lớn (> 1.500 km) chỉ vẽ viền: tô kín đa giác khổng lồ trên mặt cầu gây vệt răng cưa
-  .polygonCapColor(d => d.properties.radius > 1_500_000 ? 'rgba(0,0,0,0)' : (d.properties.fill ?? hexA(d.properties.color, 0.14)))
+  // Hố / quả cầu lửa đã có vết tàn phá vẽ thẳng lên bề mặt ⇒ chỉ giữ viền để không che mất
+  .polygonCapColor(d => d.properties.radius > 1_500_000 || SCAR_ZONES.has(d.properties.id) || state.landed ? 'rgba(0,0,0,0)' : hexA(d.properties.color, 0.08))
   .polygonSideColor(() => 'rgba(0,0,0,0)')
   .polygonStrokeColor(d => d.properties.color)
   .polygonLabel(d => `<div class="g-tip"><b>${d.properties.label}</b><br>bán kính ${fmt.dist(d.properties.radius)}</div>`)
   .ringColor(d => d.color)
   .ringMaxRadius('maxR').ringPropagationSpeed('speed').ringRepeatPeriod('repeat').ringAltitude(0.003);
 
+const SCAR_ZONES = new Set(['crater', 'cavity', 'fireball']);
 function hexA(hex, a) {
   const c = new THREE.Color(hex);
   return `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${a})`;
@@ -237,6 +239,13 @@ function renderResults() {
       <div class="c">≈ ${fmt.sig(hiroshima)} lần bom Hiroshima · ${cmp.ratio >= 0.67 && cmp.ratio <= 1.5 ? 'tương đương' : cmp.ratio < 1 ? `bằng ${fmt.sig(cmp.ratio * 100)}%` : `gấp ${fmt.sig(cmp.ratio)} lần`} ${cmp.label}</div>
     </div>
     ${kind}
+    ${state.landed ? `<div class="scar-key">
+      ${r.crater || r.water ? `<span><i style="background:${r.water ? '#0a1a3a' : '#2a1a10'};border-color:${r.water ? '#cfe6ff' : '#8a6a50'}"></i>${r.water ? 'Khoang nước' : 'Hố va chạm'}</span>` : ''}
+      <span><i style="background:#0b0806;box-shadow:inset 0 0 0 2px #ff6a1a"></i>Cháy rụi</span>
+      <span><i style="background:#4a3020"></i>Đổ sập (5 psi)</span>
+      <span><i style="background:#8f8678"></i>Phủ tro (1 psi)</span>
+      ${state.scarBoosted ? '<em>Vết được phóng đại để dễ nhìn — vòng viền là bán kính thật.</em>' : ''}
+    </div>` : ''}
     <div class="section">
       <div class="section-title">Diễn biến</div>
       <div class="timeline">
@@ -289,7 +298,7 @@ function onParamChange() {
   r.p = p;
   r.zones = zonesFrom(r);
   state.result = r;
-  if (state.landed) { state.landed = false; world.polygonsData([]); zoneLabels = []; refreshHtml(); }
+  if (state.landed) { state.landed = false; hideScar(); world.polygonsData([]); zoneLabels = []; refreshHtml(); }
   clearTimeout(renderTimer);
   renderTimer = setTimeout(renderResults, 60); // gom các lần kéo thanh trượt liên tiếp
 }
@@ -323,8 +332,36 @@ const fx = new THREE.Group();
 world.scene().add(fx);
 let anim = null;
 
+// ---------------------------------------------------------------------------
+//  Vết tàn phá trên bề mặt (vẽ trong shader của quả địa cầu)
+//  Vùng quá nhỏ để thấy được thì phóng đại tới kích thước tối thiểu.
+// ---------------------------------------------------------------------------
+let scarRaf = 0;
+function showScar(r, p) {
+  const rad = m => (m || 0) / 6_371_000;
+  const c0 = r.isAirburst ? 0 : rad(r.water ? r.water.cavityDiameter / 2 : r.crater?.diameter / 2);
+  const op = psi => rad(r.blast.find(b => b.psi === psi)?.radius);
+  const crater = c0 ? Math.max(c0, 0.006) : 0;
+  const fireball = Math.max(rad(r.fireballRadius), crater * 2.6, 0.014);
+  const blast = Math.max(op(5), fireball * 1.8, 0.022);
+  const light = Math.min(Math.max(op(1), blast * 1.6, 0.04), 2.6);
+  state.scarBoosted = rad(r.fireballRadius) < 0.014 || op(5) < 0.022;
+  G.setScar(p.lat, p.lng, { crater, fireball, blast, light }, { water: !!r.water });
+  const u = G.material.uniforms, t0 = performance.now();
+  cancelAnimationFrame(scarRaf);
+  const tick = now => {
+    const t = (now - t0) / 1000;
+    u.uProg.value = 1 - Math.pow(1 - Math.min(1, t / 2.2), 3);
+    u.uHeat.value = 0.12 + 0.88 * Math.exp(-t / 5);
+    if (t < 25 && u.uImpOn.value) scarRaf = requestAnimationFrame(tick);
+  };
+  scarRaf = requestAnimationFrame(tick);
+}
+function hideScar() { cancelAnimationFrame(scarRaf); G.clearScar(); }
+
 function clearImpact() {
   anim = null;
+  hideScar();
   fx.clear();
   world.ringsData([]);
   state.landed = false;
@@ -361,8 +398,10 @@ function launch() {
   fx.add(rock, glow, trail);
 
   // camera nhìn chéo về điểm va chạm
-  const altView = THREE.MathUtils.clamp((r.maxRadius / 6_371_000) * 3.2, 0.35, 2.6);
-  world.pointOfView({ lat: p.lat - 6 * Math.min(1, altView), lng: p.lng - 10 * Math.min(1, altView), altitude: altView }, 1100);
+  // đặt điểm va chạm giữa khoảng trống hai bảng, đủ gần để thấy rõ vết tàn phá
+  const op5 = (r.blast.find(b => b.psi === 5)?.radius ?? 0) / 6_371_000;
+  const altView = THREE.MathUtils.clamp(Math.max(op5 * 9, (r.maxRadius / 6_371_000) * 1.6), 0.28, 2.6);
+  world.pointOfView({ lat: p.lat - 4 * Math.min(1, altView), lng: p.lng, altitude: altView }, 1100);
 
   anim = { phase: 'fly', t0: performance.now() + 900, dur: 2300, start, end, dir, rock, glow, trail, trailPos, r, p, n };
   $('launch').disabled = true;
@@ -437,6 +476,7 @@ function explode(a) {
   dg.setAttribute('color', new THREE.BufferAttribute(dcol, 3));
   const debris = new THREE.Points(dg, new THREE.PointsMaterial({ size: R * 0.004, vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
   fx.add(fireball, flashSprite, debris);
+  showScar(r, p);
   Object.assign(a, { phase: 'boom', t0: performance.now(), fireball, flashSprite, fbSize, debris, debrisVel: vel });
 
   // Sóng xung kích (vòng lan rộng tới bán kính 1 psi thật) + sóng thần

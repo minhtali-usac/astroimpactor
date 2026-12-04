@@ -271,3 +271,7 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 
 }
 @media (max-width: 520px) { .brand-text { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Nút hành động chính luôn nằm ở chân bảng — không phải cuộn mới thấy */
+.panel-foot { padding: 10px; border-top: 1px solid var(--line); background: var(--panel-solid); display: flex; flex-direction: column; gap: 8px; }
+.panel.collapsed .panel-foot { display: flex; }

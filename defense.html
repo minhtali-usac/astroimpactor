@@ -100,14 +100,18 @@
           <div class="section-title">Phân tích trước nhiệm vụ</div>
           <div id="briefing"></div>
         </div>
-        <div class="section">
-          <button class="btn btn-primary btn-lg btn-block" id="start">🚀 Bắt đầu nhiệm vụ</button>
-          <div class="field-hint" style="text-align:center;margin-top:8px"><span class="kbd">R</span> tàu · <span class="kbd">Space</span> laser · <span class="kbd">P</span> dừng</div>
-        </div>
       </div>
 
       <!-- HUD khi đang chơi -->
       <div id="hud" class="hidden">
+        <div class="section">
+          <div class="section-title">Vũ khí</div>
+          <button class="btn btn-block weapon" id="fireRocket"><span>🚀 Phóng tàu va chạm</span><span class="kbd">R</span></button>
+          <div class="rockets" id="hRockets"></div>
+          <button class="btn btn-block weapon" id="fireLaser" style="margin-top:10px"><span>🔆 Bắn laser (giữ)</span><span class="kbd">Space</span></button>
+          <div class="heat"><div id="hHeat"></div></div>
+          <div class="field-hint" id="hLaserState">Sẵn sàng</div>
+        </div>
         <div class="section">
           <div class="countdown"><span id="hDays">—</span><small id="hDaysUnit">ngày</small></div>
           <div class="muted" style="text-align:center;font-size:12.5px">trước thời điểm tiếp cận Trái Đất</div>
@@ -123,14 +127,6 @@
           <div class="row" style="font-size:11.5px;color:var(--muted)"><span>tâm Trái Đất</span><span style="text-align:right">an toàn ≥ <span id="hSafe">—</span></span></div>
         </div>
         <div class="section">
-          <div class="section-title">Vũ khí</div>
-          <button class="btn btn-block weapon" id="fireRocket"><span>🚀 Phóng tàu va chạm</span><span class="kbd">R</span></button>
-          <div class="rockets" id="hRockets"></div>
-          <button class="btn btn-block weapon" id="fireLaser" style="margin-top:10px"><span>🔆 Bắn laser (giữ)</span><span class="kbd">Space</span></button>
-          <div class="heat"><div id="hHeat"></div></div>
-          <div class="field-hint" id="hLaserState">Sẵn sàng</div>
-        </div>
-        <div class="section">
           <div class="row">
             <div class="seg" id="speed"><button data-v="0.5">×½</button><button data-v="1" class="on">×1</button><button data-v="2">×2</button><button data-v="4">×4</button></div>
           </div>
@@ -140,6 +136,10 @@
           </div>
         </div>
       </div>
+    </div>
+    <div class="panel-foot" id="setupFoot">
+      <button class="btn btn-primary btn-lg btn-block" id="start">🚀 Bắt đầu nhiệm vụ</button>
+      <div class="field-hint" style="text-align:center"><span class="kbd">R</span> tàu · <span class="kbd">Space</span> laser · <span class="kbd">P</span> dừng</div>
     </div>
   </aside>
 

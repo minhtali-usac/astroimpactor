@@ -239,7 +239,7 @@ function newGame() {
   const camDir = xi.clone().multiplyScalar(0.9).addScaledVector(S, -0.3).normalize();
   const ll = G.toLatLng(camDir.clone().multiplyScalar(R));
   world.pointOfView({ lat: ll.lat, lng: ll.lng, altitude: 19 }, 1600);
-  $('setup').classList.add('hidden'); $('hud').classList.remove('hidden');
+  $('setup').classList.add('hidden'); $('setupFoot').classList.add('hidden'); $('hud').classList.remove('hidden');
   $('leftTitle').innerHTML = `Nhiệm vụ đang diễn ra<span class="sub">Tiểu hành tinh ${fmt.dist(s.D)} · v∞ = ${fmt.num(s.vInf, 1)} km/s</span>`;
   renderRockets();
   $('astLabel').classList.remove('hidden');
@@ -295,9 +295,9 @@ function fireRocket() {
   g.rocketsLeft--;
   const astPos = asteroid.position.clone();
   const site = astPos.clone().normalize().multiplyScalar(R * 1.01);
-  const body = rocketPrefab ? rocketPrefab.clone(true) : new THREE.Mesh(new THREE.ConeGeometry(0.5, 2, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  const body = rocketPrefab ? rocketPrefab.clone(true) : new THREE.Mesh(new THREE.ConeGeometry(R * 0.09, R * 0.36, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   const flame = glowSprite('rgba(255,250,220,1)', 'rgba(255,140,40,0.6)');
-  flame.scale.setScalar(R * 0.05);
+  flame.scale.setScalar(R * 0.3);
   const obj = new THREE.Group(); obj.add(body, flame);
   scene.add(obj);
   g.flights.push({ obj, flame, site, t: 0, dur: 2.6 });
@@ -547,7 +547,7 @@ function toSetup() {
   game = { phase: 'setup' };
   asteroid.visible = false; $('astLabel').classList.add('hidden');
   pathGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
-  $('setup').classList.remove('hidden'); $('hud').classList.add('hidden');
+  $('setup').classList.remove('hidden'); $('setupFoot').classList.remove('hidden'); $('hud').classList.add('hidden');
   $('leftTitle').innerHTML = `Thiết lập nhiệm vụ<span class="sub">Đẩy lệch tiểu hành tinh kịp thời</span>`;
   $('physics').innerHTML = '<div class="muted">Bắt đầu nhiệm vụ để xem các đại lượng vật lý thay đổi theo thời gian.</div>';
   drawBPlane();
@@ -655,12 +655,12 @@ addEventListener('keyup', e => { if (e.code === 'Space') setFiring(false); });
   const draco = new DRACOLoader(); draco.setDecoderPath('./draco/'); // mô hình NASA nén Draco; bộ giải nén phục vụ cùng nguồn
   loader.setDRACOLoader(draco);
   const [satG, rocketG] = await Promise.allSettled([loader.loadAsync('./models/satellite.glb'), loader.loadAsync('./models/rocket.glb'), landReady]);
-  if (satG.status === 'fulfilled') sat.add(fitModel(satG.value.scene, R * 0.34));
+  if (satG.status === 'fulfilled') sat.add(fitModel(satG.value.scene, R * 0.8));
   else sat.add(new THREE.Mesh(new THREE.BoxGeometry(R * 0.05, R * 0.02, R * 0.12), new THREE.MeshStandardMaterial({ color: 0xccddee })));
   const satGlow = glowSprite('rgba(180,240,255,0.9)', 'rgba(94,231,255,0.2)');
-  satGlow.scale.set(R * 0.05, R * 0.05, 1);
+  satGlow.scale.set(R * 0.2, R * 0.2, 1);
   sat.add(satGlow);
-  if (rocketG.status === 'fulfilled') rocketPrefab = fitModel(rocketG.value.scene, R * 0.06, true);
+  if (rocketG.status === 'fulfilled') rocketPrefab = fitModel(rocketG.value.scene, R * 0.4, true);
   load.done();
   dog = initBuddy('defense', { explain: () => {
     const g = game;
