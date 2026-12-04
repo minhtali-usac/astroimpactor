@@ -10,6 +10,7 @@ import { HISTORIC_EVENTS, COMPOSITIONS, CITIES } from '../lib/places.js';
 import { createEarthGlobe, isLand, landReady, MAX_SCARS } from '../lib/globe.js';
 import * as fmt from '../lib/format.js';
 import { initBuddy } from '../mascot/buddy.js';
+import { sfx, bindSoundToggle } from '../lib/sfx.js';
 import { mountTopbar, initTooltips, initRanges, paintRange, initCollapsibles, initModals, openModal, toast, loader as makeLoader } from '../lib/ui.js';
 
 mountTopbar('impact', '', {
@@ -426,6 +427,7 @@ function launch() {
   const altView = THREE.MathUtils.clamp(Math.max(op5 * 9, (r.maxRadius / 6_371_000) * 1.6), 0.28, 2.6);
   world.pointOfView({ lat: p.lat - 4 * Math.min(1, altView), lng: p.lng, altitude: altView }, 1100);
 
+  sfx.whistle(2.3, 0.9);
   anim = { phase: 'fly', t0: performance.now() + 900, dur: 2300, start, end, dir, rock, glow, trail, trailPos, r, p, n };
   $('launch').disabled = true;
   requestAnimationFrame(step);
@@ -499,6 +501,7 @@ function explode(a) {
   dg.setAttribute('color', new THREE.BufferAttribute(dcol, 3));
   const debris = new THREE.Points(dg, new THREE.PointsMaterial({ size: R * 0.004, vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
   fx.add(fireball, flashSprite, debris);
+  sfx.boom(r.energyMt);
   showScar(r, p);
   Object.assign(a, { phase: 'boom', t0: performance.now(), fireball, flashSprite, fbSize, debris, debrisVel: vel });
 
@@ -538,6 +541,7 @@ $('share').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(u.toString()); toast('Đã sao chép đường dẫn', 'Gửi cho bạn bè để họ xem cùng kịch bản.', 'ok'); }
   catch { prompt('Sao chép đường dẫn:', u.toString()); }
 });
+bindSoundToggle($('sound'));
 $('mParams').addEventListener('click', () => $('paramPanel').classList.toggle('m-hide'));
 
 // ---------------------------------------------------------------------------
