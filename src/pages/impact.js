@@ -350,19 +350,38 @@ function showScar(r, p) {
   state.scarBoosted = rad(r.fireballRadius) < 0.014 || op(5) < 0.022;
   if (G.scarCount() >= MAX_SCARS) { scars.shift(); scars.forEach(sc => sc.i--); }
   scars.push({ i: G.addScar(p.lat, p.lng, { crater, fireball, blast, light }, { water: !!r.water }), t0: performance.now() });
+  scarLoop();
+  showCompare();
+}
+// Thanh kéo trước/sau: 0 = bề mặt nguyên vẹn, 1 = sau va chạm (áp cho mọi hố)
+let viewAfter = 1;
+function applyScarStates(now = performance.now()) {
+  let busy = false;
+  for (const sc of scars) {
+    const t = (now - sc.t0) / 1000;
+    const prog = 1 - Math.pow(1 - Math.min(1, t / 2.2), 3), heat = 0.12 + 0.88 * Math.exp(-t / 5);
+    G.setScarState(sc.i, prog * viewAfter, heat * viewAfter);
+    if (t < 25) busy = true;
+  }
+  return busy;
+}
+function scarLoop() {
   cancelAnimationFrame(scarRaf);
-  const tick = now => {
-    let busy = false;
-    for (const sc of scars) {
-      const t = (now - sc.t0) / 1000;
-      G.setScarState(sc.i, 1 - Math.pow(1 - Math.min(1, t / 2.2), 3), 0.12 + 0.88 * Math.exp(-t / 5));
-      if (t < 25) busy = true;
-    }
-    if (busy) scarRaf = requestAnimationFrame(tick);
-  };
+  const tick = now => { if (applyScarStates(now)) scarRaf = requestAnimationFrame(tick); };
   scarRaf = requestAnimationFrame(tick);
 }
-function hideScars() { cancelAnimationFrame(scarRaf); scars.length = 0; G.clearScars(); }
+const cmp = $('cmp');
+function setViewAfter(v) {
+  viewAfter = v;
+  cmp.value = Math.round(v * 100); paintRange(cmp);
+  $('compare').classList.toggle('before', v < 0.5);
+  applyScarStates();
+}
+function showCompare() { $('compare').classList.toggle('hidden', !scars.length); setViewAfter(1); }
+cmp.addEventListener('input', () => setViewAfter(+cmp.value / 100));
+$('cmpBefore').addEventListener('click', () => setViewAfter(0));
+$('cmpAfter').addEventListener('click', () => setViewAfter(1));
+function hideScars() { cancelAnimationFrame(scarRaf); scars.length = 0; G.clearScars(); $('compare').classList.add('hidden'); }
 
 function clearImpact() {
   anim = null;

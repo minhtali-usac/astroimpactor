@@ -138,6 +138,13 @@
     </div>
   </div>
 
+  <!-- So sánh bề mặt trước / sau va chạm -->
+  <div class="compare hidden" id="compare" role="group" aria-label="So sánh trước và sau va chạm">
+    <button class="btn" id="cmpBefore">Trước</button>
+    <input type="range" id="cmp" min="0" max="100" step="1" value="100" aria-label="Kéo để xem trước / sau va chạm" />
+    <button class="btn" id="cmpAfter">Sau</button>
+  </div>
+
   <button class="btn mobile-toggle fab" id="mParams" style="position:fixed;z-index:35;left:16px;bottom:16px">⚙️ Thiết lập</button>
 
   <script type="module" src="./src/pages/impact.js"></script>
