@@ -1,0 +1,15 @@
+/* Chế độ 3D nâng cao */
+#map { position: fixed; inset: var(--topbar-h) 0 var(--footer-h) 0; background: #000; }
+.adv-panel .panel-body { display: grid; gap: 10px; overflow: auto; }
+.adv-panel .field label { display: flex; justify-content: space-between; font-size: 12px; }
+.adv-panel input[type=range], .adv-panel select { width: 100%; }
+.adv-check { font-size: 12px; display: flex; gap: 6px; align-items: center; }
+.adv-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.adv-stats .stat { background: rgba(255,255,255,.04); border-radius: 8px; padding: 6px 8px; }
+.adv-stats .k { font-size: 11px; opacity: .7; }
+.adv-stats .v { font-size: 13px; font-weight: 700; }
+.adv-legend { display: grid; gap: 3px; font-size: 12px; }
+.adv-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.adv-legend span { float: right; opacity: .75; font-variant-numeric: tabular-nums; }
+.adv-attrib { position: fixed; z-index: 31; right: 8px; bottom: calc(var(--footer-h) + 4px); font-size: 10px; color: #ddd; background: rgba(0,0,0,.55); padding: 2px 6px; border-radius: 4px; pointer-events: none; }
+.maplibregl-ctrl-bottom-right { bottom: calc(var(--footer-h) + 18px) !important; }

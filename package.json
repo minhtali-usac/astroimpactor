@@ -10,14 +10,18 @@
     "data": "node scripts/build-neo-data.mjs",
     "data:jpl": "node scripts/fetch-jpl.mjs",
     "test": "node --test tests/physics.test.mjs",
-    "uat": "node tests/uat.mjs"
+    "uat": "node tests/uat.mjs",
+    "visual": "node tests/visual.mjs",
+    "check:horizons": "node scripts/check-horizons.mjs"
   },
   "devDependencies": {
+    "lil-gui": "^0.19.2",
     "puppeteer-core": "^25.17.0",
     "vite": "^4.5.0"
   },
   "dependencies": {
     "globe.gl": "^2.46.2",
+    "maplibre-gl": "^5.24.1",
     "three": "^0.181.0",
     "topojson-client": "^3.1.0",
     "world-atlas": "^2.0.2"

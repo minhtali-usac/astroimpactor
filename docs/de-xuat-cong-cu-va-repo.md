@@ -63,3 +63,24 @@ Tham chiếu vật lý gốc: chương trình *Earth Impact Effects* của Colli
 ### Cần anh/chị quyết
 - Có muốn gọi API JPL trực tiếp không, hay tải sẵn dữ liệu lúc build (an toàn hơn với CORS)?
 - Ưu tiên làm trước những mục nào trong P1?
+
+---
+
+## 5. Tình trạng thực hiện (cập nhật 05/12/2026)
+
+| Mục | Trạng thái |
+|---|---|
+| JPL Sentry / CAD / Scout | ✅ Tải sẵn lúc build (`npm run data:jpl`, GitHub Actions chạy hằng ngày) → chip mối đe doạ (Destroyer, Defender), lịch bay sượt + huy hiệu Scout (Quan sát NEO) |
+| JPL Horizons | ✅ `npm run check:horizons`: hành tinh lệch tối đa ~0,16 % (Sao Thổ), tiểu hành tinh truyền Kepler lệch ~200 km sau 30 ngày, ~50 000 km sau 1 năm (do bỏ qua nhiễu loạn) |
+| P1.1 Nhiều hố + “Xoá hết” | ✅ |
+| P1.2 Thanh trước / sau | ✅ |
+| P1.3 Chip mối đe doạ thật | ✅ |
+| P1.4 Âm thanh | ✅ Destroyer và Defender |
+| P2.5 Lớp dân số lục giác | ✅ |
+| P2.6 Địa hình nổi cho hố | ✅ Đổ bóng phù điêu trong shader (lòng chảo, vành, đỉnh trung tâm của hố phức hợp). Địa hình DEM thật nằm ở chế độ 3D nâng cao |
+| P2.7 Chế độ trình chiếu | ✅ |
+| P2.8 Bảng xếp hạng Defender | ✅ Lưu trên máy, xếp theo Δv rồi số tàu |
+| P3.9 WASM / Web Worker | ⏸ Chưa làm: chưa đo thấy nghẽn ở Defender; cần đo trên máy yếu của CLB trước (`?debug` có sẵn bảng FPS) |
+| P3.10 3D toàn cầu | ✅ Làm dưới dạng **chế độ nâng cao tự chọn** (`advanced.html`, nút “🌐 3D nâng cao” trên Destroyer). Dùng MapLibre GL (chiếu địa cầu) thay Cesium cho nhẹ hơn, ảnh vệ tinh Esri + độ cao Terrarium trên AWS, không cần key |
+| Kiểm thử hình ảnh | ✅ `npm run visual` (`--update` để chụp lại ảnh mẫu). Cần chạy trên máy có Edge/Chrome |
+| lil-gui + `renderer.info` | ✅ Thêm `?debug` vào địa chỉ Destroyer |

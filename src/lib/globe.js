@@ -34,7 +34,7 @@ function makeMaterial(sunDir, aniso = 8) {
   return new THREE.ShaderMaterial({
     uniforms: { dayMap: { value: t(earthDay) }, nightMap: { value: t(earthNight) }, specMap: { value: t(earthSpec, false) }, sunDir: { value: sunDir },
       // Vết tàn phá sau va chạm — tối đa MAX_SCARS hố cùng lúc (bán kính: radian góc tâm)
-      uCount: { value: 0 },
+      uCount: { value: 0 }, uRelief: { value: 0.9 },
       uImpDir: { value: Array.from({ length: MAX_SCARS }, () => new THREE.Vector3(0, 1, 0)) },
       uImpE: { value: Array.from({ length: MAX_SCARS }, () => new THREE.Vector3(1, 0, 0)) },
       uImpN: { value: Array.from({ length: MAX_SCARS }, () => new THREE.Vector3(0, 0, 1)) },
@@ -53,7 +53,7 @@ function makeMaterial(sunDir, aniso = 8) {
     fragmentShader: /* glsl */`
       uniform sampler2D dayMap, nightMap, specMap; uniform vec3 sunDir;
       #define MAX_SCARS ${MAX_SCARS}
-      uniform int uCount; uniform vec3 uImpDir[MAX_SCARS], uImpE[MAX_SCARS], uImpN[MAX_SCARS]; uniform vec4 uRad[MAX_SCARS], uState[MAX_SCARS];
+      uniform float uRelief; uniform int uCount; uniform vec3 uImpDir[MAX_SCARS], uImpE[MAX_SCARS], uImpN[MAX_SCARS]; uniform vec4 uRad[MAX_SCARS], uState[MAX_SCARS];
       varying vec2 vUv; varying vec3 vN; varying vec3 vView;
       float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
       float vnoise(vec3 x) {
@@ -88,7 +88,7 @@ function makeMaterial(sunDir, aniso = 8) {
           float mF = 1.0 - smoothstep(rF * edge * 0.88, rF * edge, ang);
           float crack = pow(1.0 - abs(fbm(n * sc * 14.0 + seed) * 2.0 - 1.0), 10.0);
           day = mix(day, vec3(0.035, 0.025, 0.02) + 0.05 * nz2, mF);
-          glowAdd += mF * crack * vec3(1.0, 0.32, 0.05) * (0.25 + 1.4 * uHeat);
+          glowAdd += mF * crack * vec3(1.0, 0.32, 0.05) * (0.1 + 1.4 * uHeat);
           glowAdd += mF * (1.0 - ang / max(rF, 1e-5)) * vec3(1.0, 0.45, 0.1) * 0.5 * uHeat;
           // 1) hố va chạm / khoang nước: lòng chảo tối, vành nhô, chăn vật liệu bắn ra
           if (uCrater > 0.5) {
@@ -99,14 +99,26 @@ function makeMaterial(sunDir, aniso = 8) {
             day = mix(day, uWater > 0.5 ? vec3(0.75, 0.82, 0.86) : vec3(0.42, 0.36, 0.3) * (0.7 + 0.6 * nz2), 0.75 * ej);
             // vành hố
             float rim = exp(-pow((t - tEdge) / 0.12, 2.0));
-            // tô bóng giả theo hướng Mặt Trời ⇒ trông như lõm xuống
-            float sunSide = dot(normalize(tq + 1e-6), normalize(sunDir - uImpDir * dot(sunDir, uImpDir) + 1e-6));
             float inside = 1.0 - smoothstep(tEdge - 0.05, tEdge, t);
-            vec3 bowl = uWater > 0.5 ? vec3(0.02, 0.06, 0.16) * (0.6 + 0.8 * t) : vec3(0.07, 0.05, 0.04) * (0.5 + 0.9 * t) * (1.0 + 0.6 * sunSide * t);
+            vec3 bowl = uWater > 0.5 ? vec3(0.02, 0.06, 0.16) * (0.6 + 0.8 * t) : vec3(0.24, 0.215, 0.2) * (0.55 + 0.6 * t);
             day = mix(day, bowl, inside);
             night = mix(night, vec3(0.0), inside);
-            day += rim * (uWater > 0.5 ? vec3(0.8, 0.9, 1.0) : vec3(0.45, 0.36, 0.28)) * (0.6 - 0.4 * sunSide);
-            if (uWater < 0.5) glowAdd += inside * (1.0 - t) * vec3(1.0, 0.4, 0.06) * (0.35 + 1.6 * uHeat) * (0.6 + 0.6 * nz2);
+            day += rim * (uWater > 0.5 ? vec3(0.8, 0.9, 1.0) : vec3(0.6, 0.5, 0.4)) * 0.8;
+            // Phù điêu: hồ sơ độ cao h(t) của hố (lòng chảo → vành nhô → chăn vật liệu thoải dần;
+            // hố phức tạp có thêm đỉnh trung tâm). Nghiêng pháp tuyến theo dh/dt rồi chiếu sáng lại.
+            if (uWater < 0.5 && t < 3.5) {
+              float dh;
+              if (t < tEdge) dh = 2.0 * t / (tEdge * tEdge);
+              else dh = -1.25 * exp(-(t - tEdge) * 2.5);
+              dh += -2.0 * (t - tEdge) / 0.0144 * 0.5 * rim;
+              if (uCrater > 1.5) { float pk = exp(-pow(t / 0.16, 2.0)); dh += 0.45 * (-2.0 * t / 0.0256) * pk; }
+              vec3 radial = normalize(tq + 1e-7);
+              vec3 pn = normalize(n - radial * dh * uRelief * uProg);
+              float base = 0.35 + 0.85 * max(dot(n, sunDir), 0.0);
+              float lit = 0.35 + 0.85 * max(dot(pn, sunDir), 0.0);
+              day *= mix(1.0, clamp(lit / base, 0.25, 2.2), 1.0 - smoothstep(2.8, 3.5, t));
+            }
+            if (uWater < 0.5) glowAdd += inside * (1.0 - t) * vec3(1.0, 0.4, 0.06) * (0.06 + 1.8 * uHeat) * (0.6 + 0.6 * nz2);
           }
           // phía đêm: vẫn thấy vùng tàn phá nhờ ánh lửa cháy âm ỉ
           glowAdd += (1.0 - dayMix) * (mB * vec3(0.16, 0.05, 0.015) * (0.5 + uHeat) + (mM - mB) * vec3(0.05, 0.045, 0.04));
@@ -222,7 +234,7 @@ export function createEarthGlobe(el, opts = {}) {
     world, R, sunDir, material, islandPoints,
     /** Thêm một vết tàn phá, trả về chỉ số. radii (radian): {crater, fireball, blast, light}.
      *  Quá MAX_SCARS thì vết cũ nhất bị bỏ. */
-    addScar(lat, lng, radii, { water = false } = {}) {
+    addScar(lat, lng, radii, { water = false, complex = false } = {}) {
       const u = material.uniforms;
       if (u.uCount.value >= MAX_SCARS) {
         for (const k of ['uImpDir', 'uImpE', 'uImpN', 'uRad', 'uState']) u[k].value.push(u[k].value.shift());
@@ -234,7 +246,7 @@ export function createEarthGlobe(el, opts = {}) {
       const N = nn.sub(c.clone().multiplyScalar(nn.dot(c))).normalize();
       u.uImpDir.value[i].copy(c); u.uImpN.value[i].copy(N); u.uImpE.value[i].crossVectors(N, c).normalize();
       u.uRad.value[i].set(radii.crater || 0, radii.fireball, radii.blast, radii.light);
-      u.uState.value[i].set(0, 1, water ? 1 : 0, radii.crater ? 1 : 0);
+      u.uState.value[i].set(0, 1, water ? 1 : 0, radii.crater ? (complex ? 2 : 1) : 0);
       return i;
     },
     /** cập nhật tiến độ lan (0–1) và độ nóng (0–1) của vết thứ i */

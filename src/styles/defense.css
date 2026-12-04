@@ -41,3 +41,13 @@
 .end-hero { font-size: 46px; text-align: center; margin-bottom: 6px; }
 .modal-card h3 { text-align: center; }
 .modal-card .lead { text-align: center; }
+
+/* Bảng xếp hạng */
+.lb-box { font-size: 12px; }
+.lb-box summary { cursor: pointer; color: var(--muted, #aab); padding: 2px 0; }
+.lb-title { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
+.lb { margin: 0; padding-left: 22px; display: grid; gap: 3px; font-size: 12px; max-height: 180px; overflow: auto; }
+.lb li { padding: 2px 6px; border-radius: 6px; }
+.lb li.me { background: rgba(255,122,69,.18); outline: 1px solid rgba(255,122,69,.5); }
+.lb-dv { font-weight: 700; font-variant-numeric: tabular-nums; margin-right: 6px; }
+.lb-meta { opacity: .75; }

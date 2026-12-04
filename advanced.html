@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>IMPACTOR · Bản đồ 3D nâng cao | CLB Thiên văn USAC</title>
+  <meta name="description" content="Chế độ nâng cao của IMPACTOR: xem vùng ảnh hưởng của va chạm trên ảnh vệ tinh và địa hình 3D thật, phóng tới tận thành phố." />
+  <meta name="theme-color" content="#040509" />
+  <link rel="icon" type="image/png" href="./favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./src/styles/theme.css" />
+  <link rel="stylesheet" href="./src/styles/advanced.css" />
+</head>
+<body>
+  <div id="map"></div>
+
+  <aside class="panel panel-left adv-panel">
+    <div class="panel-head">
+      <h2>Bản đồ 3D nâng cao<span class="sub">Ảnh vệ tinh + địa hình thật · bấm lên bản đồ để chọn điểm rơi</span></h2>
+    </div>
+    <div class="panel-body">
+      <div class="field">
+        <label for="aD">Đường kính <output id="aDOut"></output></label>
+        <input type="range" id="aD" min="0" max="4" step="0.01" value="2.3" />
+      </div>
+      <div class="field">
+        <label for="aV">Vận tốc <output id="aVOut"></output></label>
+        <input type="range" id="aV" min="11" max="72" step="0.5" value="20" />
+      </div>
+      <div class="field">
+        <label for="aA">Góc rơi <output id="aAOut"></output></label>
+        <input type="range" id="aA" min="5" max="90" step="1" value="45" />
+      </div>
+      <div class="field">
+        <label for="aT">Bề mặt</label>
+        <select id="aT">
+          <option value="sedimentary">Đá trầm tích</option>
+          <option value="crystalline">Đá kết tinh</option>
+          <option value="water">Nước</option>
+        </select>
+      </div>
+      <label class="adv-check"><input type="checkbox" id="aTerrain" checked /> Địa hình 3D (phóng đại ×1,5)</label>
+      <div class="adv-stats" id="aStats"></div>
+      <div class="adv-legend" id="aLegend"></div>
+    </div>
+    <div class="panel-foot">
+      <a class="btn btn-block" id="back" href="./impact.html">← Về Destroyer</a>
+    </div>
+  </aside>
+
+  <div class="adv-attrib">Ảnh vệ tinh © Esri, Maxar, Earthstar Geographics · Độ cao: Mapzen Terrarium (AWS Open Data) · Bản đồ: MapLibre</div>
+
+  <script type="module" src="./src/pages/advanced.js"></script>
+</body>
+</html>

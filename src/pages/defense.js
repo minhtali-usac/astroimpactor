@@ -19,6 +19,7 @@ import {
 import { computeImpact } from '../lib/impact.js';
 import { sfx, bindSoundToggle } from '../lib/sfx.js';
 import { loadJpl, oddsText, fetchedText, shortName, firstYear } from '../lib/jpl.js';
+import { addWin, loadBoard, boardHtml } from '../lib/leaderboard.js';
 import { geodesicRing } from '../lib/geo.js';
 import { COMPOSITIONS } from '../lib/places.js';
 import { createEarthGlobe, isLand, landReady } from '../lib/globe.js';
@@ -519,6 +520,8 @@ function endModal(win, { fx, ll, angle, url }) {
   const g = game;
   g.phase = 'end';
   const alt = g.traj.rMin - R_EARTH;
+  const lb = win ? addWin({ dv: g.dvTotal * 1000, used: g.s.N - g.rocketsLeft, n: g.s.N,
+    label: `${scenarioName || `D ${fmt.num(g.s.D)} m`} · ${leadText(g.s.T / DAY)}` }) : null;
   $('endCard').innerHTML = win ? `
     <div class="end-hero">🛡️</div>
     <h3>Trái Đất an toàn!</h3>
@@ -528,6 +531,8 @@ function endModal(win, { fx, ll, angle, url }) {
       <div class="stat"><div class="k">Tàu va chạm đã dùng</div><div class="v">${g.s.N - g.rocketsLeft} / ${g.s.N}</div></div>
     </div>
     <div class="note" style="margin-top:12px">Chỉ cần thay đổi vận tốc <b>${fmt.sig(g.dvTotal * 1000)} mm/s</b> — chậm hơn một con ốc sên — nhưng tác dụng sớm nên đã dịch đường bay hàng nghìn km. Đây là lý do các chương trình như NASA PDCO, ESA Hera ưu tiên <b>phát hiện sớm</b>.</div>
+    <h4 class="lb-title">🏆 Bảng xếp hạng (máy này)${lb.rank ? ` — bạn hạng <b>${lb.rank}</b>` : ''}</h4>
+    ${boardHtml(lb.board, lb.rank)}
     <div class="modal-actions"><button class="btn" data-close id="mSetup">Đổi thiết lập</button><button class="btn btn-primary" id="mAgain">Chơi lại</button></div>`
   : `
     <div class="end-hero">💥</div>
@@ -559,7 +564,10 @@ function toSetup() {
   $('leftTitle').innerHTML = `Thiết lập nhiệm vụ<span class="sub" id="leftSub">${scenarioName ? `Kịch bản: ${scenarioName}` : 'Đẩy lệch tiểu hành tinh kịp thời'}</span>`;
   $('physics').innerHTML = '<div class="muted">Bắt đầu nhiệm vụ để xem các đại lượng vật lý thay đổi theo thời gian.</div>';
   drawBPlane();
+  paintBoard();
 }
+function paintBoard() { const el = $('board'); if (el) el.innerHTML = boardHtml(loadBoard().slice(0, 5)); }
+paintBoard();
 
 // ---------------------------------------------------------------------------
 //  Vòng lặp

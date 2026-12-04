@@ -11,10 +11,11 @@ import { createEarthGlobe, isLand, landReady, MAX_SCARS } from '../lib/globe.js'
 import * as fmt from '../lib/format.js';
 import { initBuddy } from '../mascot/buddy.js';
 import { sfx, bindSoundToggle } from '../lib/sfx.js';
+import { initDebug } from '../lib/debug.js';
 import { loadJpl, vAtmFromInf, oddsText, fetchedText, shortName } from '../lib/jpl.js';
 import { mountTopbar, initTooltips, initRanges, paintRange, initCollapsibles, initModals, openModal, toast, loader as makeLoader } from '../lib/ui.js';
 
-mountTopbar('impact', `<button type="button" class="hbtn" id="presentBtn" title="Chế độ trình chiếu (phím F)"><span aria-hidden="true">▶</span><span class="lbl">Trình chiếu</span></button>`, {
+mountTopbar('impact', `<a class="hbtn" id="advBtn" href="./advanced.html" title="Chế độ nâng cao: ảnh vệ tinh + địa hình 3D thật, phóng tới tận thành phố"><span aria-hidden="true">🌐</span><span class="lbl">3D nâng cao</span></a><button type="button" class="hbtn" id="presentBtn" title="Chế độ trình chiếu (phím F)"><span aria-hidden="true">▶</span><span class="lbl">Trình chiếu</span></button>`, {
   question: 'Điều gì quyết định sức tàn phá?',
   help: `<ul class="about-list">
   <li><span>①</span><div><b>Chọn một sự kiện lịch sử</b> (Chelyabinsk, Tunguska, Chicxulub…) để tái hiện, hoặc tự nhập thông số.</div></li>
@@ -400,7 +401,7 @@ function showScar(r, p) {
   const light = Math.min(Math.max(op(1), blast * 1.6, 0.04), 2.6);
   state.scarBoosted = rad(r.fireballRadius) < 0.014 || op(5) < 0.022;
   if (G.scarCount() >= MAX_SCARS) { scars.shift(); scars.forEach(sc => sc.i--); }
-  scars.push({ i: G.addScar(p.lat, p.lng, { crater, fireball, blast, light }, { water: !!r.water }), t0: performance.now() });
+  scars.push({ i: G.addScar(p.lat, p.lng, { crater, fireball, blast, light }, { water: !!r.water, complex: r.crater?.type === 'complex' }), t0: performance.now() });
   scarLoop();
   showCompare();
 }
@@ -593,6 +594,10 @@ $('share').addEventListener('click', async () => {
   catch { prompt('Sao chép đường dẫn:', u.toString()); }
 });
 bindSoundToggle($('sound'));
+$('advBtn').addEventListener('click', e => {
+  const p = params();
+  e.currentTarget.href = `./advanced.html?${new URLSearchParams({ d: p.diameter, rho: p.density, v: p.velocity, angle: p.angle, lat: p.lat, lng: p.lng, target: p.target })}`;
+});
 $('mParams').addEventListener('click', () => $('paramPanel').classList.toggle('m-hide'));
 
 // ---------------------------------------------------------------------------
@@ -766,5 +771,17 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
     return `${fmt.energy(r.energyMt)} — ${r.isAirburst ? `vỡ ở ${fmt.num(r.breakupAlt / 1000, 1)} km vì không khí ép mạnh hơn độ bền đá` : r.crater ? `tạo hố ${fmt.dist(r.crater.diameter)}` : 'bị nước hãm lại'}. Cứ ~${fmt.years(r.recurrenceYears)} mới có một vụ.`;
   } });
   if (innerWidth < 900) $('resultPanel').classList.add('m-hide');
+  initDebug({
+    renderer: world.renderer(), expose: { G, world, state, scars },
+    controls: gui => {
+      const u = G.material.uniforms, f = gui.addFolder('Vết tàn phá');
+      f.add(u.uRelief, 'value', 0, 2, 0.05).name('độ nổi hố');
+      const heat = { lock: false, v: 0.12 };
+      f.add(heat, 'lock').name('khoá độ nóng');
+      f.add(heat, 'v', 0, 1, 0.01).name('độ nóng').onChange(v => { if (heat.lock) scars.forEach(sc => G.setScarState(sc.i, 1, v)); });
+      f.add({ zoom: () => { const p = state.result?.p; if (p) world.pointOfView({ lat: p.lat, lng: p.lng, altitude: 0.08 }, 800); } }, 'zoom').name('zoom sát hố');
+      f.add({ zonesOff: () => { world.polygonsData([]); world.hexBinPointsData([]); } }, 'zonesOff').name('ẩn vòng & cột');
+    },
+  });
   if (q.has('d')) world.pointOfView({ lat: +els.lat.value, lng: +els.lng.value, altitude: 1.8 }, 1000);
 })();
