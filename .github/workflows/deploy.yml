@@ -6,6 +6,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # chạy lại mỗi ngày để làm mới dữ liệu NASA/JPL (Sentry, tiếp cận gần, Scout)
+  schedule:
+    - cron: '0 1 * * *'
 
 permissions:
   contents: read
@@ -27,6 +30,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: npm run data:jpl
       - run: npm run build
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         with:

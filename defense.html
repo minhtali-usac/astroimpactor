@@ -55,6 +55,10 @@
         </div>
         <div class="section">
           <div class="section-title">Tiểu hành tinh</div>
+          <div class="field hidden" id="threatField">
+            <div class="field-label">Mối đe doạ thật (NASA/JPL Sentry) <span class="info" data-tip-title="Lấy dữ liệu thật" data-tip="Chọn một tiểu hành tinh đang có xác suất va chạm khác 0: đường kính, vận tốc v∞ và thời gian cảnh báo (tới năm sớm nhất có thể va chạm, tối đa 10 năm) được điền tự động."></span><span class="val" id="threatDate"></span></div>
+            <select id="sThreat"><option value="">— Tự thiết lập —</option></select>
+          </div>
           <div class="field">
             <div class="field-label">Đường kính <span class="val" id="sDOut">150 m</span></div>
             <input type="range" id="sD" min="20" max="1000" step="10" value="150" />

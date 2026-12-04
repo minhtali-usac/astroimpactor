@@ -11,6 +11,7 @@ import { createEarthGlobe, isLand, landReady, MAX_SCARS } from '../lib/globe.js'
 import * as fmt from '../lib/format.js';
 import { initBuddy } from '../mascot/buddy.js';
 import { sfx, bindSoundToggle } from '../lib/sfx.js';
+import { loadJpl, vAtmFromInf, oddsText, fetchedText, shortName } from '../lib/jpl.js';
 import { mountTopbar, initTooltips, initRanges, paintRange, initCollapsibles, initModals, openModal, toast, loader as makeLoader } from '../lib/ui.js';
 
 mountTopbar('impact', `<button type="button" class="hbtn" id="presentBtn" title="Chế độ trình chiếu (phím F)"><span aria-hidden="true">▶</span><span class="lbl">Trình chiếu</span></button>`, {
@@ -622,6 +623,30 @@ function runEvent(id) {
   setTimeout(launch, 200);
 }
 $('events').innerHTML = HISTORIC_EVENTS.map(e => `<button class="chip" data-id="${e.id}" data-tip-title="${e.name}" data-tip="${e.text}">${e.name}</button>`).join('');
+// ---------------------------------------------------------------------------
+//  Mối đe doạ thật (NASA/JPL Sentry, tải sẵn lúc build)
+// ---------------------------------------------------------------------------
+let THREATS = [];
+function runThreat(t) {
+  if (anim) return;
+  applyParams({ diameter: t.diameterM, density: 2750, velocity: THREE.MathUtils.clamp(+vAtmFromInf(t.vInf).toFixed(1), 11, 72), angle: 45 });
+  detectSurface();
+  state.scenario = null;
+  $('scenarioName').textContent = `${t.name} · JPL Sentry`;
+  document.querySelectorAll('#events .chip, #threats .chip').forEach(c => c.classList.toggle('on', c.dataset.des === t.des));
+  if (!pres) toast(t.name, `Đường kính ~${fmt.dist(t.diameterM)} · xác suất va chạm ${oddsText(t.ip)} trong ${t.range} · Palermo ${fmt.num(t.ps, 2)}. Vị trí thả là vị trí bạn đang chọn.`, 'info', 7000);
+  clearImpact(); refreshHtml(); onParamChange();
+  setTimeout(launch, 200);
+}
+loadJpl().then(j => {
+  if (!j?.sentry?.length) return;
+  THREATS = j.sentry.slice(0, 6);
+  $('threatDate').textContent = `cập nhật ${fetchedText(j)}`;
+  $('threats').innerHTML = THREATS.map(t => `<button class="chip" data-des="${t.des}" data-tip-title="${t.name}" data-tip="~${fmt.dist(t.diameterM)} · ${fmt.num(t.vInf, 1)} km/s · xác suất ${oddsText(t.ip)} (${t.range})">${shortName(t.name)} · ${fmt.dist(t.diameterM)}</button>`).join('');
+  $('threatSection').classList.remove('hidden');
+});
+$('threats').addEventListener('click', e => { const b = e.target.closest('.chip'); const t = b && THREATS.find(x => x.des === b.dataset.des); if (t) runThreat(t); });
+
 $('events').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) runEvent(b.dataset.id); });
 
 // ---------------------------------------------------------------------------

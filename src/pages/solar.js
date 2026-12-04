@@ -25,6 +25,7 @@ import {
 import * as fmt from '../lib/format.js';
 import { initBuddy } from '../mascot/buddy.js';
 import { adaptiveQuality } from '../lib/perf.js';
+import { loadJpl, fetchedText } from '../lib/jpl.js';
 import { mountTopbar, initModals, initTooltips, initRanges, paintRange, initCollapsibles, loader as makeLoader, fetchWithProgress, toast } from '../lib/ui.js';
 
 import bg1 from '../images/1.jpg';
@@ -933,6 +934,47 @@ searchEl.addEventListener('keydown', e => {
 resultsEl.addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (b) { e.preventDefault(); chooseHit(+b.dataset.i); } });
 searchEl.addEventListener('blur', () => setTimeout(() => resultsEl.classList.remove('show'), 150));
 
+// ---------------------------------------------------------------------------
+//  Sắp bay sượt qua (NASA/JPL CAD) + vật thể mới phát hiện (Scout)
+// ---------------------------------------------------------------------------
+async function renderApproaches() {
+  const j = await loadJpl();
+  if (!j?.cad?.length) return;
+  const now = Date.now();
+  const idx = new Map(NEO.names.map((n, k) => [n, k]));
+  const parse = d => new Date(d.replace(/(\d{4})-(\w{3})-(\d{2}) (\d{2}:\d{2})/, '$2 $3 $1 $4 UTC'));
+  const list = j.cad.map(a => ({ ...a, t: parse(a.date), k: idx.get(a.des.replace(/\s+/g, '')) }))
+    .filter(a => a.t.getTime() >= now - 86400e3).slice(0, 8);
+  if (!list.length) return;
+  const size = a => fmt.dist(a.diameterM ?? diameterFromH(a.h));
+  document.getElementById('approachDate').textContent = `cập nhật ${fetchedText(j)}`;
+  const box = document.getElementById('approaches');
+  box.innerHTML = list.map((a, i) => `
+    <button class="approach${a.k === undefined ? ' off' : ''}" data-i="${i}" ${a.k === undefined ? 'title="Chưa có trong dữ liệu quỹ đạo ESA đang dùng"' : ''}>
+      <span class="ap-date">${a.t.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}</span>
+      <span class="ap-name">${a.des}<small>~${size(a)} · ${fmt.num(a.vRel, 1)} km/s</small></span>
+      <span class="ap-dist ${a.ld < 1 ? 'near' : ''}">${fmt.num(a.ld, a.ld < 10 ? 1 : 0)} LD</span>
+    </button>`).join('');
+  box.addEventListener('click', e => {
+    const b = e.target.closest('.approach'); if (!b) return;
+    const a = list[+b.dataset.i];
+    time.mjd = dateToMJD(a.t); time.playing = false; syncTimeUI();
+    if (a.k === undefined) { toast(a.des, `Tiếp cận ${a.date} UTC ở ${fmt.num(a.distKm)} km — vật thể quá mới, chưa có trong dữ liệu quỹ đạo.`, 'info', 5000); return; }
+    if (!NEO.visible[a.k]) { NEO.visible[a.k] = 1; neoPoints.geometry.attributes.aVisible.needsUpdate = true; }
+    updateNEO(time.mjd, true);
+    select({ kind: 'neo', k: a.k });
+  });
+  if (j.scout?.length) {
+    const pha = j.scout.filter(o => o.phaScore >= 50).length;
+    const badge = document.getElementById('scoutBadge');
+    badge.innerHTML = `🆕 <b>${j.scout.length}</b> vật thể mới phát hiện, chưa xác nhận${pha ? ` · <b>${pha}</b> có thể nguy hiểm` : ''}`;
+    badge.dataset.tipTitle = 'NASA/JPL Scout';
+    badge.dataset.tip = `Ứng viên NEO mới được kính thiên văn ghi nhận vài giờ/ngày qua, đang chờ quan sát thêm. Ví dụ: ${j.scout.slice(0, 4).map(o => `${o.name} (H ${o.h ?? '?'}, ${o.nObs} lần quan sát)`).join(', ')}.`;
+    badge.classList.remove('hidden');
+  }
+  document.getElementById('approachSection').classList.remove('hidden');
+}
+
 function renderFamous() {
   const keys = ['99942', '101955', '65803', '2024YR4', '433', '162173', '3200'];
   const idx = new Map(NEO.names.map((n, k) => [n, k]));
@@ -1129,6 +1171,7 @@ adaptiveQuality(renderer, { onChange: r => { neoMaterial.uniforms.uPixel.value =
     applyFilters();
     renderClassFilters();
     renderFamous();
+    renderApproaches();
     updateNEO(time.mjd, true);
     load.set(1, 'Sẵn sàng');
     load.done();

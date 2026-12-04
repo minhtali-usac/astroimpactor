@@ -18,6 +18,7 @@ import {
 } from '../lib/deflection.js';
 import { computeImpact } from '../lib/impact.js';
 import { sfx, bindSoundToggle } from '../lib/sfx.js';
+import { loadJpl, oddsText, fetchedText, shortName, firstYear } from '../lib/jpl.js';
 import { geodesicRing } from '../lib/geo.js';
 import { COMPOSITIONS } from '../lib/places.js';
 import { createEarthGlobe, isLand, landReady } from '../lib/globe.js';
@@ -555,7 +556,7 @@ function toSetup() {
   asteroid.visible = false; $('astLabel').classList.add('hidden');
   pathGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
   $('setup').classList.remove('hidden'); $('setupFoot').classList.remove('hidden'); $('hud').classList.add('hidden');
-  $('leftTitle').innerHTML = `Thiết lập nhiệm vụ<span class="sub">Đẩy lệch tiểu hành tinh kịp thời</span>`;
+  $('leftTitle').innerHTML = `Thiết lập nhiệm vụ<span class="sub" id="leftSub">${scenarioName ? `Kịch bản: ${scenarioName}` : 'Đẩy lệch tiểu hành tinh kịp thời'}</span>`;
   $('physics').innerHTML = '<div class="muted">Bắt đầu nhiệm vụ để xem các đại lượng vật lý thay đổi theo thời gian.</div>';
   drawBPlane();
 }
@@ -611,6 +612,32 @@ function loop(now) {
 //  Điều khiển
 // ---------------------------------------------------------------------------
 let scenarioName = '';
+// Mối đe doạ thật (NASA/JPL Sentry)
+let THREATS = [];
+loadJpl().then(j => {
+  if (!j?.sentry?.length) return;
+  THREATS = j.sentry;
+  $('sThreat').innerHTML += THREATS.map(t => `<option value="${t.des}">${shortName(t.name)} — ${fmt.dist(t.diameterM)}, xác suất ${oddsText(t.ip)} (${t.range})</option>`).join('');
+  $('threatDate').textContent = `cập nhật ${fetchedText(j)}`;
+  $('threatField').classList.remove('hidden');
+});
+// chỉnh tay thông số ⇒ không còn là kịch bản thật
+Object.values(els).forEach(el => el.addEventListener('input', () => {
+  if (!$('sThreat').value) return;
+  $('sThreat').value = ''; scenarioName = ''; $('leftSub').textContent = 'Đẩy lệch tiểu hành tinh kịp thời';
+}));
+$('sThreat').addEventListener('change', e => {
+  const t = THREATS.find(x => x.des === e.target.value);
+  if (!t) { scenarioName = ''; $('leftSub').textContent = 'Đẩy lệch tiểu hành tinh kịp thời'; return; }
+  const years = Math.max(14 / 365.25, (firstYear(t.range) ?? 2100) - new Date().getFullYear());
+  els.D.value = THREE.MathUtils.clamp(t.diameterM, 20, 1000);
+  els.V.value = THREE.MathUtils.clamp(+t.vInf.toFixed(1), 4, 30);
+  els.T.value = THREE.MathUtils.clamp(leadX(years * 365.25), 0, 100);
+  Object.values(els).forEach(el => el.type === 'range' && paintRange(el));
+  scenarioName = `${shortName(t.name)} (JPL Sentry)`;
+  $('leftSub').textContent = `Kịch bản thật: ${scenarioName}${years > 10 ? ' · cảnh báo rút về 10 năm' : ''}`;
+  updateSetup();
+});
 let dog = null;
 $('start').addEventListener('click', () => { sfx.blip(520); newGame(); });
 bindSoundToggle($('sound'));

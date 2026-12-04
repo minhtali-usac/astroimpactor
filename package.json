@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "data": "node scripts/build-neo-data.mjs",
+    "data:jpl": "node scripts/fetch-jpl.mjs",
     "test": "node --test tests/physics.test.mjs",
     "uat": "node tests/uat.mjs"
   },
