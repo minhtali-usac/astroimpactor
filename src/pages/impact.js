@@ -13,7 +13,7 @@ import { initBuddy } from '../mascot/buddy.js';
 import { sfx, bindSoundToggle } from '../lib/sfx.js';
 import { mountTopbar, initTooltips, initRanges, paintRange, initCollapsibles, initModals, openModal, toast, loader as makeLoader } from '../lib/ui.js';
 
-mountTopbar('impact', '', {
+mountTopbar('impact', `<button type="button" class="hbtn" id="presentBtn" title="Chế độ trình chiếu (phím F)"><span aria-hidden="true">▶</span><span class="lbl">Trình chiếu</span></button>`, {
   question: 'Điều gì quyết định sức tàn phá?',
   help: `<ul class="about-list">
   <li><span>①</span><div><b>Chọn một sự kiện lịch sử</b> (Chelyabinsk, Tunguska, Chicxulub…) để tái hiện, hoặc tự nhập thông số.</div></li>
@@ -520,7 +520,8 @@ function explode(a) {
     drawZones();
     renderResults();
     const pop = r.zones.find(z => z.id === 'op5')?.pop ?? 0;
-    if (dog) {
+    if (pres) presentLanded(r);
+    else if (dog) {
       const line = r.isAirburst
         ? `Bùm! Nổ trên không ở ${fmt.num(r.airburstAlt / 1000, 1)} km, không tạo hố.`
         : r.energyMt > 1e5 ? `Thảm hoạ toàn cầu: ${fmt.energy(r.energyMt)}!`
@@ -528,7 +529,7 @@ function explode(a) {
       const s2 = world.getScreenCoords(p.lat, p.lng, 0);
       dog.visit(s2.x, s2.y + 110, { say: line, mood: r.energyMt > 1e3 ? 'sad' : 'think', stay: 5500 });
     }
-    toast(r.isAirburst ? 'Nổ trên không!' : 'Va chạm!', `${fmt.energy(r.energyMt)}${pop ? ` · ~${fmt.people(pop)} dân đô thị trong vùng 5 psi` : ''}`, r.energyMt > 100 ? 'danger' : 'warn', 4500);
+    if (!pres) toast(r.isAirburst ? 'Nổ trên không!' : 'Va chạm!', `${fmt.energy(r.energyMt)}${pop ? ` · ~${fmt.people(pop)} dân đô thị trong vùng 5 psi` : ''}`, r.energyMt > 100 ? 'danger' : 'warn', 4500);
   }, 900);
 }
 
@@ -566,13 +567,102 @@ function runEvent(id) {
   state.scenario = ev;
   $('scenarioName').innerHTML = `${ev.name} · <a href="${ev.wiki}" target="_blank" rel="noopener">Wikipedia ↗</a>`;
   document.querySelectorAll('#events .chip').forEach(c => c.classList.toggle('on', c.dataset.id === id));
-  toast(ev.name, ev.text, 'info', 6000);
-  if (dog && !dog.muted) setTimeout(() => dog.say(`${ev.name}: nổ trên không hay tạo hố? Đoán thử nhé!`, 'think'), 400);
+  if (!pres) toast(ev.name, ev.text, 'info', 6000);
+  if (!pres && dog && !dog.muted) setTimeout(() => dog.say(`${ev.name}: nổ trên không hay tạo hố? Đoán thử nhé!`, 'think'), 400);
   clearImpact(); refreshHtml(); onParamChange();
   setTimeout(launch, 200);
 }
 $('events').innerHTML = HISTORIC_EVENTS.map(e => `<button class="chip" data-id="${e.id}" data-tip-title="${e.name}" data-tip="${e.text}">${e.name}</button>`).join('');
 $('events').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) runEvent(b.dataset.id); });
+
+// ---------------------------------------------------------------------------
+//  Chế độ trình chiếu: ẩn bảng, chữ lớn, tự chạy lần lượt các sự kiện
+//  từ nhỏ tới lớn. Phím: ← → chuyển, Space dừng/chạy, Esc / F thoát.
+// ---------------------------------------------------------------------------
+const PRESENT_IDS = ['chelyabinsk', 'tunguska', 'meteor', 'ries', 'chicxulub'];
+const HOLD_MS = 10000;
+let pres = null;   // { i, playing, timer }
+function presentCard(ev, i) {
+  $('prStep').textContent = `${i + 1} / ${PRESENT_IDS.length}`;
+  $('prTitle').textContent = ev.name;
+  $('prText').textContent = ev.text;
+  $('prStats').innerHTML = '<span class="pr-wait">☄️ Đang lao vào khí quyển…</span>';
+  $('present').querySelectorAll('.pr-dots i').forEach((d, k) => d.classList.toggle('on', k <= i));
+  const bar = $('prProg'); bar.style.transition = 'none'; bar.style.width = '0'; void bar.offsetWidth;
+}
+function presentGo(i) {
+  if (!pres) return;
+  clearTimeout(pres.timer);
+  if (i >= PRESENT_IDS.length || i < 0) { hideScars(); i = (i + PRESENT_IDS.length) % PRESENT_IDS.length; }
+  pres.i = i;
+  const ev = HISTORIC_EVENTS.find(e => e.id === PRESENT_IDS[i]);
+  presentCard(ev, i);
+  anim = null; fx.clear();                      // ngắt hoạt cảnh đang dở nếu chuyển nhanh
+  $('launch').disabled = false;
+  runEvent(ev.id);
+}
+function presentLanded(r) {
+  if (r !== state.result) return;              // kết quả của sự kiện đã bị chuyển qua
+  const stat = (k, v) => `<div><span class="k">${k}</span><span class="v">${v}</span></div>`;
+  const op5 = r.zones.find(z => z.id === 'op5');
+  $('prStats').innerHTML = [
+    stat('Năng lượng', fmt.energy(r.energyMt)),
+    r.isAirburst ? stat('Nổ trên không ở', `${fmt.num(r.airburstAlt / 1000, 1)} km`) : r.crater ? stat('Hố rộng', fmt.dist(r.crater.diameter)) : '',
+    op5 ? stat('Nhà đổ sập trong', `${fmt.dist(op5.radius)}`) : '',
+    stat('Cứ bao lâu một lần', fmt.years(r.recurrenceYears)),
+  ].join('');
+  presentSchedule(HOLD_MS);
+}
+function presentSchedule(ms) {
+  if (!pres?.playing) return;
+  const bar = $('prProg');
+  bar.style.transition = 'none'; bar.style.width = '0'; void bar.offsetWidth;
+  bar.style.transition = `width ${ms}ms linear`; bar.style.width = '100%';
+  pres.timer = setTimeout(() => presentGo(pres.i + 1), ms);
+}
+function presentPlay(on) {
+  pres.playing = on;
+  $('prPlay').textContent = on ? '⏸' : '▶';
+  $('prPlay').title = on ? 'Tạm dừng (Space)' : 'Chạy tiếp (Space)';
+  clearTimeout(pres.timer);
+  const bar = $('prProg');
+  if (on) { if (state.landed) presentSchedule(4000); }
+  else { bar.style.width = getComputedStyle(bar).width; bar.style.transition = 'none'; }
+}
+function startPresent() {
+  if (pres) return;
+  pres = { i: 0, playing: true, timer: 0 };
+  document.body.classList.add('presenting');
+  $('present').classList.remove('hidden');
+  document.documentElement.requestFullscreen?.().catch(() => {});
+  clearImpact(); hideScars();
+  presentPlay(true);
+  presentGo(0);
+}
+function stopPresent() {
+  if (!pres) return;
+  clearTimeout(pres.timer); pres = null;
+  document.body.classList.remove('presenting');
+  $('present').classList.add('hidden');
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+}
+$('present').querySelector('.pr-dots').innerHTML = PRESENT_IDS.map(() => '<i></i>').join('');
+$('presentBtn').addEventListener('click', startPresent);
+$('prExit').addEventListener('click', stopPresent);
+$('prPrev').addEventListener('click', () => presentGo(pres.i - 1));
+$('prNext').addEventListener('click', () => presentGo(pres.i + 1));
+$('prPlay').addEventListener('click', () => presentPlay(!pres.playing));
+addEventListener('keydown', e => {
+  if (e.target.matches?.('input, select, textarea')) return;
+  const k = e.key.toLowerCase();
+  if (!pres) { if (k === 'f' && !e.repeat) startPresent(); return; }
+  if (k === 'escape' || k === 'f') stopPresent();
+  else if (k === 'arrowright') presentGo(pres.i + 1);
+  else if (k === 'arrowleft') presentGo(pres.i - 1);
+  else if (k === ' ') { e.preventDefault(); presentPlay(!pres.playing); }
+});
+// thoát toàn màn hình bằng Esc của trình duyệt cũng thoát trình chiếu
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && pres?.wasFull) stopPresent(); if (document.fullscreenElement && pres) pres.wasFull = true; });
 
 // ---------------------------------------------------------------------------
 //  Khởi động

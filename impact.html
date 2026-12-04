@@ -139,6 +139,23 @@
     </div>
   </div>
 
+  <!-- Chế độ trình chiếu -->
+  <div class="present hidden" id="present">
+    <div class="pr-card" aria-live="polite">
+      <div class="pr-head"><span class="pr-step" id="prStep">1 / 5</span><span class="pr-dots"></span></div>
+      <h2 id="prTitle"></h2>
+      <p id="prText"></p>
+      <div class="pr-stats" id="prStats"></div>
+      <div class="pr-bar"><div id="prProg"></div></div>
+    </div>
+    <div class="pr-ctrl">
+      <button class="btn" id="prPrev" title="Sự kiện trước (←)">⏮</button>
+      <button class="btn" id="prPlay" title="Tạm dừng (Space)">⏸</button>
+      <button class="btn" id="prNext" title="Sự kiện sau (→)">⏭</button>
+      <button class="btn" id="prExit" title="Thoát (Esc)">✕ Thoát</button>
+    </div>
+  </div>
+
   <!-- So sánh bề mặt trước / sau va chạm -->
   <div class="compare hidden" id="compare" role="group" aria-label="So sánh trước và sau va chạm">
     <button class="btn" id="cmpBefore">Trước</button>

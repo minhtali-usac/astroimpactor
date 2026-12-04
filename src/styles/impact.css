@@ -49,3 +49,27 @@
 .compare.before #cmpAfter { color: inherit; border-color: var(--line); }
 @media (max-width: 900px) { .compare { left: 16px; right: 16px; bottom: 72px; } }
 .compare .btn { padding: 0 9px; }
+
+/* ---- Chế độ trình chiếu ---- */
+body.presenting .panel, body.presenting .stage-q, body.presenting .compare, body.presenting .toasts,
+body.presenting #mParams, body.presenting #mascot, body.presenting #buddy-menu, body.presenting .ftr, body.presenting .topbar, body.presenting .g-event .tag { display: none !important; }
+body.presenting { --topbar-h: 0px; --footer-h: 0px; }
+.present { position: fixed; inset: 0; z-index: 45; pointer-events: none; }
+.present > * { pointer-events: auto; }
+.pr-card { position: absolute; left: 32px; bottom: 32px; width: min(560px, calc(100vw - 64px)); padding: 22px 26px 18px; border-radius: 18px; background: rgba(6, 8, 14, 0.86); border: 1px solid var(--line-strong); box-shadow: var(--shadow); }
+.pr-head { display: flex; align-items: center; gap: 12px; font: 600 14px var(--f-display); letter-spacing: .1em; color: var(--muted); }
+.pr-dots { display: flex; gap: 6px; }
+.pr-dots i { width: 22px; height: 5px; border-radius: 3px; background: var(--surface-3); }
+.pr-dots i.on { background: var(--brand); }
+.pr-card h2 { margin: 6px 0 6px; font: 700 clamp(28px, 3.6vw, 46px)/1.1 var(--f-display); color: #fff; }
+.pr-card p { margin: 0 0 14px; font-size: clamp(15px, 1.4vw, 19px); line-height: 1.5; color: var(--text); }
+.pr-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; min-height: 64px; }
+.pr-stats .k { display: block; font-size: 13px; color: var(--muted); }
+.pr-stats .v { display: block; font: 700 clamp(20px, 2.2vw, 28px)/1.2 var(--mono); color: #ffd0b0; }
+.pr-wait { grid-column: 1 / -1; font-size: 18px; color: var(--muted); }
+.pr-bar { height: 4px; margin-top: 16px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
+.pr-bar > div { height: 100%; width: 0; background: var(--brand); }
+.pr-ctrl { position: absolute; right: 32px; bottom: 32px; display: flex; gap: 8px; }
+.pr-ctrl .btn { height: 44px; min-width: 48px; font-size: 18px; }
+.pr-ctrl #prExit { font-size: 14px; }
+@media (max-width: 700px) { .pr-card { left: 12px; right: 12px; bottom: 76px; width: auto; padding: 16px; } .pr-ctrl { left: 12px; right: 12px; bottom: 16px; justify-content: center; } }
