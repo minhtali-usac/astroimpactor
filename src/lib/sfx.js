@@ -5,7 +5,7 @@
 //  Bật/tắt được ghi nhớ trong trình duyệt.
 // ============================================================================
 const KEY = 'impactor.sound';
-let ctx = null, master = null;
+let ctx = null, master = null, laserNodes = null;
 let muted = (() => { try { return localStorage.getItem(KEY) === 'off'; } catch { return false; } })();
 
 function ac() {
@@ -36,6 +36,7 @@ export const sfx = {
   get muted() { return muted; },
   setMuted(m) {
     muted = m;
+    if (m) this.laser(false);
     try { localStorage.setItem(KEY, m ? 'off' : 'on'); } catch { /* bỏ qua */ }
     if (master) master.gain.setTargetAtTime(m ? 0 : 0.7, ctx.currentTime, 0.05);
   },
@@ -81,6 +82,72 @@ export const sfx = {
     const sg = c.createGain();
     sg.gain.setValueAtTime(0.0001, t0); sg.gain.exponentialRampToValueAtTime(0.9, t0 + 0.03); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + len * 0.7);
     sub.connect(sg).connect(master); sub.start(t0); sub.stop(t0 + len);
+  },
+  /** Tàu va chạm rời bệ phóng: tiếng gầm động cơ tăng rồi nhỏ dần khi bay xa */
+  launch(dur = 1.6) {
+    const c = ac(); if (!c || muted) return;
+    const t0 = c.currentTime, t1 = t0 + dur;
+    const src = c.createBufferSource(); src.buffer = noiseBuffer(c, dur + 0.2);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(300, t0); lp.frequency.exponentialRampToValueAtTime(1800, t0 + 0.35); lp.frequency.exponentialRampToValueAtTime(400, t1);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.55, t0 + 0.12); g.gain.exponentialRampToValueAtTime(0.0001, t1);
+    src.connect(lp).connect(g).connect(master); src.start(t0); src.stop(t1 + 0.1);
+  },
+  /** Tàu va trúng tiểu hành tinh: tiếng "keng" kim loại + nổ ngắn */
+  hit() {
+    const c = ac(); if (!c || muted) return;
+    const t0 = c.currentTime;
+    [523, 1307, 2093].forEach((f, i) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.18 / (i + 1), t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.9 - i * 0.2);
+      o.connect(g).connect(master); o.start(t0); o.stop(t0 + 1);
+    });
+    this.boom(1e-3);
+  },
+  /** Laser: tiếng ù liên tục khi bắn; gọi mỗi khung hình với on = true/false */
+  laser(on) {
+    if (on && muted) on = false;
+    if (on === !!laserNodes) return;
+    const c = ac(); if (!c) return;
+    const t = c.currentTime;
+    if (on) {
+      const o1 = c.createOscillator(), o2 = c.createOscillator(), lfo = c.createOscillator(), lg = c.createGain();
+      const bp = c.createBiquadFilter(), g = c.createGain();
+      o1.type = 'sawtooth'; o1.frequency.value = 220; o2.type = 'square'; o2.frequency.value = 331;
+      lfo.frequency.value = 9; lg.gain.value = 18; lfo.connect(lg); lg.connect(o1.frequency); lg.connect(o2.frequency);
+      bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 1.5;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.13, t + 0.08);
+      o1.connect(bp); o2.connect(bp); bp.connect(g).connect(master);
+      [o1, o2, lfo].forEach(o => o.start(t));
+      laserNodes = { oscs: [o1, o2, lfo], g };
+    } else {
+      const { oscs, g } = laserNodes;
+      g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0.0001, t, 0.04);
+      oscs.forEach(o => o.stop(t + 0.25));
+      laserNodes = null;
+    }
+  },
+  /** Cảnh báo quá nhiệt: hai tiếng bíp */
+  alarm() {
+    const c = ac(); if (!c || muted) return;
+    [0, 0.18].forEach(d => {
+      const t = c.currentTime + d, o = c.createOscillator(), g = c.createGain();
+      o.type = 'square'; o.frequency.value = 880;
+      g.gain.setValueAtTime(0.12, t); g.gain.setValueAtTime(0.0001, t + 0.12);
+      o.connect(g).connect(master); o.start(t); o.stop(t + 0.13);
+    });
+  },
+  /** Chiến thắng: hợp âm rải đi lên */
+  win() {
+    const c = ac(); if (!c || muted) return;
+    [523, 659, 784, 1047].forEach((f, i) => {
+      const t = c.currentTime + i * 0.13, o = c.createOscillator(), g = c.createGain();
+      o.type = 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + (i === 3 ? 1.2 : 0.35));
+      o.connect(g).connect(master); o.start(t); o.stop(t + 1.3);
+    });
   },
   /** tiếng "tách" ngắn cho nút bấm / lần bắn */
   blip(freq = 660) {

@@ -17,6 +17,7 @@ import {
   bPlaneShiftKm, captureRadius, escapeVelocity, integrateFlyby, sampleAt,
 } from '../lib/deflection.js';
 import { computeImpact } from '../lib/impact.js';
+import { sfx, bindSoundToggle } from '../lib/sfx.js';
 import { geodesicRing } from '../lib/geo.js';
 import { COMPOSITIONS } from '../lib/places.js';
 import { createEarthGlobe, isLand, landReady } from '../lib/globe.js';
@@ -302,6 +303,7 @@ function fireRocket() {
   scene.add(obj);
   g.flights.push({ obj, flame, site, t: 0, dur: 2.6 });
   renderRockets();
+  sfx.launch();
   toast('🚀 Đã phóng tàu va chạm', `Khối lượng ${fmt.num(g.s.mSc)} kg, va chạm ở ${fmt.num(g.s.u, 1)} km/s`, 'info', 2000);
 }
 
@@ -331,6 +333,7 @@ function updateRockets(dt) {
         const lbl = $('astLabel').getBoundingClientRect();
         dog.visit(lbl.left, lbl.top + 80, { say: shift > 500 ? `Trúng! Lệch thêm ${fmt.num(shift)} km.` : `Trúng, nhưng chỉ lệch ${fmt.num(shift)} km — phóng sớm hơn nhé!`, mood: shift > 500 ? 'hop' : 'think', stay: 3500 });
       }
+      sfx.hit();
       toast('💥 Va chạm trúng đích!', `Δv = ${fmt.sig(dv * 1000)} mm/s · còn ${leadText(tRem / DAY)} ⇒ lệch ${fmt.num(shift)} km`, 'ok', 3200);
       renderRockets();
     }
@@ -369,8 +372,9 @@ function updateLaser(dt, dtGame) {
   }
   if (!g.s.P) state = 'Không trang bị laser';
   g.heat = THREE.MathUtils.clamp(g.heat + (on ? 34 : -18) * dt, 0, 100);
-  if (g.heat >= 100) g.overheated = true;
+  if (g.heat >= 100 && !g.overheated) { g.overheated = true; sfx.alarm(); }
   g.laserOn = on;
+  sfx.laser(on && !g.paused);
   beam.visible = beamGlow.visible = beamHit.visible = on;
   if (on) {
     const a = laserAccel({ power: g.s.P, coupling: LASER_COUPLING, asteroidMass: g.s.M });
@@ -476,6 +480,7 @@ function finish() {
   const g = game;
   g.phase = 'ending';
   g.firing = false;
+  sfx.laser(false);
   if (g.traj.hit) {
     const end = g.traj.samples.at(-1), prev = g.traj.samples.at(-3) || g.traj.samples[0];
     const hit = toScene(end.x, end.y, end.z);
@@ -487,6 +492,7 @@ function finish() {
     const land = isLand(ll.lat, ll.lng);
     const fx = computeImpact({ diameter: g.s.D, density: g.s.rho, velocity: vSurf, angle, target: land === false ? 'water' : 'sedimentary' });
     burst(hit, 0xff7a45); burst(hit, 0xffffff);
+    sfx.boom(fx.energyMt);
     const sc = world.getScreenCoords(ll.lat, ll.lng, 0), fl = $('flash');
     fl.style.setProperty('--fx', `${sc.x}px`); fl.style.setProperty('--fy', `${sc.y}px`);
     fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go');
@@ -502,6 +508,7 @@ function finish() {
     setTimeout(() => endModal(false, { fx, ll, angle, url }), 1600);
     dog?.sad('Ôi không… Thử lại và phóng tàu sớm hơn nhé!');
   } else {
+    sfx.win();
     setTimeout(() => endModal(true, {}), 2500);
     setTimeout(() => dog?.celebrate('Gâu gâu! Trái Đất an toàn rồi!', innerWidth / 2, innerHeight / 2), 600);
   }
@@ -605,7 +612,8 @@ function loop(now) {
 // ---------------------------------------------------------------------------
 let scenarioName = '';
 let dog = null;
-$('start').addEventListener('click', () => newGame());
+$('start').addEventListener('click', () => { sfx.blip(520); newGame(); });
+bindSoundToggle($('sound'));
 $('fireRocket').addEventListener('click', fireRocket);
 const laserBtn = $('fireLaser');
 const setFiring = v => { if (game.phase === 'run') game.firing = v; };
@@ -618,11 +626,11 @@ $('speed').addEventListener('click', e => {
 });
 function togglePause() {
   if (game.phase !== 'run') return;
-  game.paused = !game.paused; game.firing = false;
+  game.paused = !game.paused; game.firing = false; sfx.laser(false);
   $('pause').textContent = game.paused ? '▶ Tiếp tục' : '⏸ Tạm dừng';
 }
 $('pause').addEventListener('click', togglePause);
-$('abort').addEventListener('click', () => { resetScene(); toSetup(); });
+$('abort').addEventListener('click', () => { sfx.laser(false); resetScene(); toSetup(); });
 addEventListener('keydown', e => {
   if (e.target.matches('input, select')) return;
   if (e.code === 'Space') { e.preventDefault(); setFiring(true); }
