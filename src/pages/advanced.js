@@ -169,10 +169,14 @@ async function play() {
   map.getSource(ZONE_SRC).setData({ type: 'FeatureCollection', features: [] });
   map.stop();
   const arrive = settle(1800);
-  map.flyTo({ center: [at.lng, at.lat], zoom: zoomFor(R5 * 2.2), pitch: 62, bearing: -25, duration: 1800, padding: pad() });
+  map.flyTo({ center: [at.lng, at.lat], zoom: zoomFor(R5 * 2.2), pitch: 62, bearing: -25, duration: 1800, padding: pad(), elevation: terrainAt(at.lng, at.lat) });
   await arrive;
+  fixCenterElevation(); // ô độ cao ở điểm đến giờ mới tải đủ chi tiết
   // 2) vệt sao băng từ góc trời xuống điểm rơi (góc rơi càng thấp, vệt càng dài và nghiêng)
-  const end = map.project([at.lng, at.lat]);
+  // camera vừa bay tới điểm rơi nên điểm rơi nằm ở tâm vùng nhìn (trừ phần bảng che).
+  // Không dùng map.project(): hàm này bỏ qua độ cao địa hình nên lệch lên trên.
+  const box = map.getContainer().getBoundingClientRect(), pd = pad();
+  const end = { x: box.left + pd.left + (box.width - pd.left) / 2, y: box.top + box.height / 2 };
   const len = Math.min(innerWidth, innerHeight) * (0.55 + 0.4 * Math.cos(P.angle * Math.PI / 180));
   const dir = { x: Math.cos(P.angle * Math.PI / 180), y: -Math.sin(P.angle * Math.PI / 180) };
   const start = { x: end.x + dir.x * len, y: end.y + dir.y * len };
@@ -254,10 +258,25 @@ function groundAt(lat, lng) {
 function holdAboveCraters() {
   const { lat, lng } = map.getCenter();
   const e = $('aTerrain').checked ? groundAt(lat, lng) : undefined;
-  if (e === undefined) { if (!map.getCenterClampedToGround()) map.setCenterClampedToGround(true); return; }
+  if (e === undefined) { fixCenterElevation(); return; }
   if (map.getCenterClampedToGround()) map.setCenterClampedToGround(false);
   if (Math.abs(map.getCenterElevation() - e) > 1) map.setCenterElevation(e);
 }
 map.on('moveend', () => { if (!busy) holdAboveCraters(); });
 $('aExag').addEventListener('change', holdAboveCraters);
 $('aClear').addEventListener('click', holdAboveCraters);
+
+/** Độ cao địa hình (đã nhân hệ số phóng đại) tại một điểm; null nếu chưa có dữ liệu */
+function terrainAt(lng, lat) {
+  if (!map.getTerrain()) return 0;
+  const e = map.queryTerrainElevation([lng, lat]);
+  return e == null ? undefined : e;
+}
+/** Đặt tâm nhìn đúng độ cao mặt đất. MapLibre đôi khi giữ độ cao tâm = 0 sau flyTo
+ *  dù đang bám đất, làm điểm nhìn bị lệch lên trên màn hình. */
+function fixCenterElevation() {
+  const { lat, lng } = map.getCenter();
+  const e = terrainAt(lng, lat);
+  if (map.getCenterClampedToGround()) map.setCenterClampedToGround(false);
+  if (e !== undefined && Math.abs(map.getCenterElevation() - e) > 1) map.setCenterElevation(e);
+}
