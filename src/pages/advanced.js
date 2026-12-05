@@ -72,7 +72,10 @@ function zonesGeo(r, live = false, scale = 1) {
   r.thermal.filter(t => t.radius > 0).forEach(t => z.push({ r: t.radius, c: '#ffb347', l: `Bỏng: ${t.label ?? 'nhiệt'}`, k: 'thermal' }));
   r.blast.filter(b => b.radius > 0).forEach(b => z.push({ r: b.radius, c: b.color, l: `${b.psi} psi${b.label ? ` · ${b.label}` : ''}`, k: 'blast' }));
   if (r.fireballRadius > 0) z.push({ r: r.fireballRadius, c: '#ffe08a', l: 'Quả cầu lửa', k: 'fire' });
-  if (r.crater) z.push({ r: r.crater.diameter / 2, c: '#5a3a22', l: 'Hố va chạm', k: 'crater' });
+  if (r.crater) {
+    z.push({ r: r.crater.diameter * 1.3, c: '#f1e2c4', l: 'Đất đá văng ra', k: 'ejecta' });
+    z.push({ r: r.crater.diameter / 2, c: '#3a2414', l: 'Hố va chạm', k: 'crater' });
+  }
   z.sort((a, b) => b.r - a.r);
   return {
     zones: z,
@@ -118,15 +121,16 @@ map.once('style.load', () => {
   map.addSource(ZONE_SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: 'zone-fill', type: 'fill', source: ZONE_SRC, paint: {
     'fill-color': ['get', 'c'],
-    'fill-opacity': ['*', ['get', 'live'], ['match', ['get', 'k'], 'crater', 0.08, 'fire', 0.1, 0.05]],
+    'fill-opacity': ['*', ['get', 'live'], ['match', ['get', 'k'], 'crater', 0.3, 'ejecta', 0.2, 'fire', 0.1, 0.05]],
   } });
   map.addLayer({ id: 'zone-line', type: 'line', source: ZONE_SRC, paint: {
-    'line-color': ['get', 'c'], 'line-width': ['match', ['get', 'k'], 'crater', 3, 2], 'line-opacity': ['case', ['==', ['get', 'live'], 1], 0.95, 0.6],
+    'line-color': ['get', 'c'], 'line-width': ['match', ['get', 'k'], 'crater', 3, 'ejecta', 0, 2], 'line-opacity': ['case', ['==', ['get', 'live'], 1], 0.95, 0.6],
     'line-dasharray': ['case', ['==', ['get', 'live'], 1], ['literal', [1, 0]], ['literal', [2, 2]]],
   } });
   setTerrain($('aTerrain').checked);
   update(true);
   $('aLaunch').disabled = false;
+  $('aLaunch').textContent = '☄️ Ném thiên thạch';
 });
 
 function setTerrain(on) { map.setTerrain(on ? { source: 'dem', exaggeration: +$('aExag').value } : null); }
@@ -195,7 +199,9 @@ async function play() {
   marker.remove();
   // 4) khoét hố vào địa hình
   if (r.crater) {
-    craters.push({ ...craterFrom(at.lat, at.lng, r.crater), prog: 1 });
+    const exag = map.getTerrain()?.exaggeration || 1;
+    const ground = (map.queryTerrainElevation([at.lng, at.lat]) ?? 0) / exag; // độ cao mặt đất trước va chạm
+    craters.push({ ...craterFrom(at.lat, at.lng, r.crater), prog: 1, ground });
     refreshDem(map);
     $('aClear').disabled = false;
   }
@@ -217,7 +223,10 @@ async function play() {
   if (r.crater) {
     await wait(600);
     const down = settle(3500);
-    map.flyTo({ center: [at.lng, at.lat], zoom: zoomFor(r.crater.diameter / 1000 * 2.4), pitch: 70, bearing: map.getBearing() + 40, duration: 3500, padding: pad() });
+    // hố nhỏ: lùi xa hơn và bớt nghiêng để camera không chui sau vách hố
+    const Dk = r.crater.diameter / 1000, small = Dk < 5;
+    holdAboveCraters();
+    map.flyTo({ elevation: groundAt(at.lat, at.lng), center: [at.lng, at.lat], zoom: Math.min(zoomFor(Dk * (small ? 4.5 : 2.4)), 15), pitch: small ? 50 : 65, bearing: map.getBearing() + 40, duration: 3500, padding: pad() });
     await down;
   }
 }
@@ -226,3 +235,29 @@ function zoomFor(spanKm) {
   return Math.max(1.2, Math.min(15.5, Math.log2((40075 * Math.cos(st.lat * Math.PI / 180) * innerHeight) / (Math.max(spanKm, 0.2) * 512))));
 }
 const pad = () => (innerWidth > 760 ? { left: 340, top: 0, right: 0, bottom: 0 } : { left: 0, top: 0, right: 0, bottom: 0 });
+
+// ---------------------------------------------------------------------------
+//  Camera và hố: MapLibre mặc định đặt tâm nhìn bám mặt đất, nên khi tâm nằm
+//  trong lòng hố, camera tụt xuống đáy và chỉ thấy vách. Khi tâm ở trong hố,
+//  giữ tâm ở độ cao mặt đất trước va chạm; ra khỏi hố thì bám đất như cũ.
+// ---------------------------------------------------------------------------
+function craterAt(lat, lng) {
+  return craters.find(c => {
+    const dLat = (lat - c.lat) * 111_195, dLng = (lng - c.lng) * 111_195 * Math.cos(c.lat * Math.PI / 180);
+    return Math.hypot(dLat, dLng) < c.R * 1.6;
+  });
+}
+function groundAt(lat, lng) {
+  const c = craterAt(lat, lng);
+  return c ? c.ground * (map.getTerrain()?.exaggeration || 1) : undefined;
+}
+function holdAboveCraters() {
+  const { lat, lng } = map.getCenter();
+  const e = $('aTerrain').checked ? groundAt(lat, lng) : undefined;
+  if (e === undefined) { if (!map.getCenterClampedToGround()) map.setCenterClampedToGround(true); return; }
+  if (map.getCenterClampedToGround()) map.setCenterClampedToGround(false);
+  if (Math.abs(map.getCenterElevation() - e) > 1) map.setCenterElevation(e);
+}
+map.on('moveend', () => { if (!busy) holdAboveCraters(); });
+$('aExag').addEventListener('change', holdAboveCraters);
+$('aClear').addEventListener('click', holdAboveCraters);
