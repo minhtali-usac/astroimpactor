@@ -171,7 +171,7 @@ async function play() {
   const arrive = settle(1800);
   map.flyTo({ center: [at.lng, at.lat], zoom: zoomFor(R5 * 2.2), pitch: 62, bearing: -25, duration: 1800, padding: pad(), elevation: terrainAt(at.lng, at.lat) });
   await arrive;
-  fixCenterElevation(); // ô độ cao ở điểm đến giờ mới tải đủ chi tiết
+  await fixCenterElevation(); // ô độ cao ở điểm đến giờ mới tải đủ chi tiết
   // 2) vệt sao băng từ góc trời xuống điểm rơi (góc rơi càng thấp, vệt càng dài và nghiêng)
   // camera vừa bay tới điểm rơi nên điểm rơi nằm ở tâm vùng nhìn (trừ phần bảng che).
   // Không dùng map.project(): hàm này bỏ qua độ cao địa hình nên lệch lên trên.
@@ -260,7 +260,7 @@ function holdAboveCraters() {
   const e = $('aTerrain').checked ? groundAt(lat, lng) : undefined;
   if (e === undefined) { fixCenterElevation(); return; }
   if (map.getCenterClampedToGround()) map.setCenterClampedToGround(false);
-  if (Math.abs(map.getCenterElevation() - e) > 1) map.setCenterElevation(e);
+  easeElevation(e);
 }
 map.on('moveend', () => { if (!busy) holdAboveCraters(); });
 $('aExag').addEventListener('change', holdAboveCraters);
@@ -278,5 +278,27 @@ function fixCenterElevation() {
   const { lat, lng } = map.getCenter();
   const e = terrainAt(lng, lat);
   if (map.getCenterClampedToGround()) map.setCenterClampedToGround(false);
-  if (e !== undefined && Math.abs(map.getCenterElevation() - e) > 1) map.setCenterElevation(e);
+  return e === undefined ? Promise.resolve() : easeElevation(e);
 }
+/** Trượt độ cao tâm nhìn tới e thay vì nhảy tức thì (tránh camera giật khi ô độ cao
+ *  chi tiết tải xong sau khi bay tới). Chênh ít thì đặt luôn. */
+function easeElevation(e) {
+  const d = Math.abs(map.getCenterElevation() - e);
+  if (d <= 1) return Promise.resolve();
+  if (d < 15) { map.setCenterElevation(e); return Promise.resolve(); }
+  // easeTo/flyTo không nội suy elevation khi chỉ đổi mỗi nó, nên tự trượt từng khung hình
+  const from = map.getCenterElevation(), dur = Math.min(900, 300 + d * 0.5), t0 = performance.now(), id = ++elevAnim;
+  return new Promise(res => {
+    const end = () => { if (id === elevAnim) { map.setCenterElevation(e); elevAnim++; } res(); };
+    const guard = setTimeout(end, dur + 300); // rAF bị bóp (tab ẩn) vẫn chốt đúng giá trị cuối
+    const step = now => {
+      if (id !== elevAnim) { clearTimeout(guard); return res(); }
+      const t = Math.min(1, (now - t0) / dur);
+      if (t >= 1) { clearTimeout(guard); return end(); }
+      map.setCenterElevation(from + (e - from) * t * (2 - t));
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+let elevAnim = 0;
