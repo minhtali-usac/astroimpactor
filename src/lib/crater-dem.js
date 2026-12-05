@@ -41,6 +41,95 @@ function distM(lat1, lng1, lat2, lng2) {
 }
 const tileLat = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) / D2R;
 
+// ---------------------------------------------------------------------------
+//  Đáy biển: ở nhiều vùng (Biển Đông, ven bờ…) ô Terrarium từ mức 11 trở lên san
+//  phẳng mặt nước thành đúng 0 m, chỉ mức ≤ 10 còn độ sâu (ETOPO/GEBCO). Điểm nào
+//  đúng 0 m mà ô mức 10 cha ghi âm thì lấy độ sâu từ ô cha, để đáy biển không nhảy
+//  lên mặt nước khi phóng gần và hố đáy biển được khoét đúng chỗ.
+// ---------------------------------------------------------------------------
+const BATHY_Z = 10;
+const rawCache = new Map();
+/** Độ cao thô (m) của một ô Terrarium, Float32Array W×W */
+function rawTile(z, x, y) {
+  const key = `${z}/${x}/${y}`;
+  if (!rawCache.has(key)) {
+    if (rawCache.size > 64) rawCache.delete(rawCache.keys().next().value);
+    rawCache.set(key, fetch(`${SRC}/${key}.png`).then(r => { if (!r.ok) throw new Error(`DEM ${r.status}`); return r.blob(); })
+      .then(b => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))
+      .then(bmp => {
+        const W = bmp.width, c = new OffscreenCanvas(W, W).getContext('2d');
+        c.drawImage(bmp, 0, 0);
+        const d = c.getImageData(0, 0, W, W).data, e = new Float32Array(W * W);
+        for (let k = 0; k < e.length; k++) e[k] = d[k * 4] * 256 + d[k * 4 + 1] + d[k * 4 + 2] / 256 - 32768;
+        return { W, e };
+      })
+      .catch(err => { rawCache.delete(key); throw err; }));
+  }
+  return rawCache.get(key);
+}
+/** Lấy mẫu song tuyến độ cao tại toạ độ ô liên tục (tx, ty) ở mức z */
+function sample(t, fx, fy) {
+  const W = t.W, u = Math.max(0, Math.min(W - 1.001, fx * W - 0.5)), v = Math.max(0, Math.min(W - 1.001, fy * W - 0.5));
+  const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, e = t.e;
+  return (e[j * W + i] * (1 - a) + e[j * W + i + 1] * a) * (1 - b) + (e[(j + 1) * W + i] * (1 - a) + e[(j + 1) * W + i + 1] * a) * b;
+}
+const toTile = (lat, lng, z) => {
+  const n = 2 ** z, fx = ((lng + 180) / 360) * n, fy = ((1 - Math.asinh(Math.tan(lat * D2R)) / Math.PI) / 2) * n;
+  return { x: Math.floor(fx), y: Math.floor(fy), fx: fx - Math.floor(fx), fy: fy - Math.floor(fy) };
+};
+/** Độ cao Terrarium thô (m) tại một điểm ở mức z */
+export async function elevationAt(lat, lng, z) {
+  const t = toTile(lat, lng, z);
+  return sample(await rawTile(z, t.x, t.y), t.fx, t.fy);
+}
+
+/**
+ * Độ sâu nước tại điểm rơi.
+ * Mặt nước: 0 m với biển; với hồ là độ cao mặt hồ (ô chi tiết). Đáy: ô mức 10
+ * (có độ sâu biển); nếu ô 10 không có độ sâu (biển Caspi…) thử ô mức 6.
+ * Dữ liệu không có độ sâu đáy hồ nhỏ ⇒ estimated = true.
+ * @returns {Promise<{depth:number, surface:number, estimated:boolean, lake:boolean}>}
+ */
+export async function waterDepthAt(lat, lng) {
+  const [e12, e10, e6] = await Promise.all([12, BATHY_Z, 6].map(z => elevationAt(lat, lng, z).catch(() => NaN)));
+  const fine = Number.isFinite(e12) ? e12 : e10;
+  // hồ: mặt nước cao hơn mực biển (trừ ven biển: ô mức 10 là biển mà mặt chỉ vài mét — bãi triều, đảo nhỏ), hoặc thấp hơn nhưng phẳng như nhau ở mức 12/10 và ô thô có đáy sâu hơn hẳn (Caspi)
+  const lake = (fine > 1 && !(e10 < -2 && fine < 15)) || (fine < -5 && fine > -450 && Math.abs(fine - e10) < 1 && e6 < fine - 50);
+  const surface = lake ? fine : 0;
+  let bottom = Math.min(e10, surface);
+  if (surface - bottom < 5 && Number.isFinite(e6)) bottom = Math.min(e6, surface);
+  const depth = surface - bottom;
+  if (depth >= 5) return { depth, surface, estimated: false, lake };
+  // không có độ sâu: hồ lấy 100 m, ven biển 20 m (ước lượng thô)
+  return { depth: lake ? 100 : 20, surface, estimated: true, lake };
+}
+
+/** Thay các điểm ≈0 m (mặt nước bị san phẳng) bằng độ sâu từ ô mức 10 cha. Trả true nếu có thay. */
+async function fillSeafloor(px, W, H, z, x, y) {
+  if (z <= BATHY_Z) return false;
+  // mặt nước san phẳng: |độ cao| < 1 m (dữ liệu có nhiễu nhỏ quanh 0, không phải đúng 0)
+  const flat = k => (px[k] === 128 && px[k + 1] === 0) || (px[k] === 127 && px[k + 1] === 255);
+  let any = false;
+  for (let k = 0; k < px.length; k += 4) if (flat(k)) { any = true; break; }
+  if (!any) return false;
+  const s = 2 ** (z - BATHY_Z), x0 = Math.floor(x / s), y0 = Math.floor(y / s);
+  let parent;
+  try { parent = await rawTile(BATHY_Z, x0, y0); } catch { return false; }
+  let changed = false;
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const k = (j * W + i) * 4;
+    if (!flat(k)) continue;
+    const v = sample(parent, (x - x0 * s + (i + 0.5) / W) / s, (y - y0 * s + (j + 0.5) / H) / s);
+    if (v >= -1) continue;                                      // ô cha là đất/bờ ⇒ giữ nguyên
+    encode(px, k, v); changed = true;
+  }
+  return changed;
+}
+function encode(px, k, e) {
+  const v = Math.max(0, Math.min(65535.99, e + 32768));
+  px[k] = Math.floor(v / 256); px[k + 1] = Math.floor(v) % 256; px[k + 2] = Math.floor((v % 1) * 256); px[k + 3] = 255;
+}
+
 async function loadTile(params, abort) {
   const [z, x, y] = params.url.split('://')[1].split('/').slice(1).map(Number);
   const res = await fetch(`${SRC}/${z}/${x}/${y}.png`, { signal: abort.signal });
@@ -53,14 +142,16 @@ async function loadTile(params, abort) {
     const cl = Math.max(lat0, Math.min(lat1, c.lat)), cg = Math.max(lng0, Math.min(lng1, c.lng));
     return c.prog > 0 && distM(c.lat, c.lng, cl, cg) < c.R * 4;
   });
-  if (!near.length) return { data: buf };
+  if (!near.length && z <= BATHY_Z) return { data: buf };
 
   const bmp = await createImageBitmap(new Blob([buf]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const W = bmp.width, H = bmp.height;
   const cv = new OffscreenCanvas(W, H), ctx = cv.getContext('2d', { colorSpace: 'srgb' });
   ctx.drawImage(bmp, 0, 0);
   const img = ctx.getImageData(0, 0, W, H), px = img.data;
-  for (let j = 0; j < H; j++) {
+  const filled = await fillSeafloor(px, W, H, z, x, y);
+  if (!near.length && !filled) return { data: buf };
+  for (let j = 0; near.length && j < H; j++) {
     const lat = tileLat(y + (j + 0.5) / H, n);
     for (let i = 0; i < W; i++) {
       const lng = ((x + (i + 0.5) / W) / n) * 360 - 180;
@@ -68,9 +159,7 @@ async function loadTile(params, abort) {
       for (const c of near) { const r = distM(c.lat, c.lng, lat, lng); if (r < c.R * 4) dz += profile(c, r); }
       if (!dz) continue;
       const k = (j * W + i) * 4;
-      const e = px[k] * 256 + px[k + 1] + px[k + 2] / 256 - 32768 + dz;
-      const v = Math.max(0, Math.min(65535.99, e + 32768));
-      px[k] = Math.floor(v / 256); px[k + 1] = Math.floor(v) % 256; px[k + 2] = Math.floor((v % 1) * 256); px[k + 3] = 255;
+      encode(px, k, px[k] * 256 + px[k + 1] + px[k + 2] / 256 - 32768 + dz);
     }
   }
   ctx.putImageData(img, 0, 0);

@@ -11,7 +11,7 @@ import { geodesicRing, normLng } from '../lib/geo.js';
 import * as fmt from '../lib/format.js';
 import { mountTopbar, toast } from '../lib/ui.js';
 import { sfx, bindSoundToggle } from '../lib/sfx.js';
-import { craters, craterFrom, refreshDem, demTiles } from '../lib/crater-dem.js';
+import { craters, craterFrom, refreshDem, demTiles, waterDepthAt } from '../lib/crater-dem.js';
 
 const $ = id => document.getElementById(id);
 mountTopbar('advanced');
@@ -42,17 +42,22 @@ maplibregl.addProtocol('esri', async (params, abort) => {
   return { data: blankPng.slice(0) };
 });
 
-/** Độ sâu nước thật (m) ở điểm rơi theo dữ liệu đáy biển; null nếu không phải biển hoặc chưa có dữ liệu */
-function seaDepth(lat, lng) {
-  const e = map?.getTerrain() ? map.queryTerrainElevation([lng, lat]) : null;
-  if (e == null) return null;
-  const z = e / map.getTerrain().exaggeration;
-  return z < -5 ? -z : null;
+/** Độ sâu nước ở điểm rơi (tra dữ liệu đáy biển/hồ, bất đồng bộ) */
+let water = null, waterTok = 0;
+const bed = () => (water?.lake ? 'hồ' : 'biển');
+async function refreshWater() {
+  const tok = ++waterTok, key = `${st.lat},${st.lng}`;
+  if ($('aT').value !== 'water') { water = null; return; }
+  if (water?.key === key) return;
+  try {
+    const w = await waterDepthAt(st.lat, st.lng);
+    if (tok === waterTok) { water = { ...w, key }; update(); }
+  } catch { /* mất mạng: giữ mặc định của mô hình */ }
 }
 const p = () => ({
   diameter: Math.round(10 ** +$('aD').value), velocity: +$('aV').value, angle: +$('aA').value,
   density: st.rho, target: $('aT').value,
-  ...($('aT').value === 'water' && seaDepth(st.lat, st.lng) ? { waterDepth: Math.round(seaDepth(st.lat, st.lng)) } : {}),
+  ...($('aT').value === 'water' && water ? { waterDepth: Math.max(1, Math.round(water.depth)) } : {}),
 });
 
 // ---- bản đồ ----
@@ -100,7 +105,7 @@ function zonesGeo(r, live = false, scale = 1) {
   if (r.crater) {
     const sea = r.crater.seafloor;
     if (!sea) z.push({ r: r.crater.diameter * 1.3, c: '#f1e2c4', l: 'Đất đá văng ra', k: 'ejecta' });
-    z.push({ r: r.crater.diameter / 2, c: '#3a2414', l: sea ? 'Hố dưới đáy biển' : 'Hố va chạm', k: 'crater' });
+    z.push({ r: r.crater.diameter / 2, c: '#3a2414', l: sea ? `Hố dưới đáy ${bed()}` : 'Hố va chạm', k: 'crater' });
   }
   z.sort((a, b) => b.r - a.r);
   return {
@@ -129,8 +134,8 @@ function update(fly = false) {
   marker.setLngLat([st.lng, st.lat]);
   $('aStats').innerHTML = `
     <div class="stat"><div class="k">Năng lượng</div><div class="v">${fmt.energy(r.energyMt)}</div></div>
-    <div class="stat"><div class="k">${r.isAirburst ? 'Nổ trên không ở' : r.crater?.seafloor ? 'Hố đáy biển' : 'Hố va chạm'}</div><div class="v">${r.isAirburst ? `${fmt.num(r.airburstAlt / 1000, 1)} km` : r.crater ? fmt.dist(r.crater.diameter) : '—'}</div></div>
-    ${r.water ? `<div class="stat"><div class="k">Độ sâu nước</div><div class="v">${fmt.dist(r.water.depth)}${P.waterDepth ? '' : ' (ước lượng)'}</div></div>` : ''}
+    <div class="stat"><div class="k">${r.isAirburst ? 'Nổ trên không ở' : r.crater?.seafloor ? `Hố đáy ${bed()}` : 'Hố va chạm'}</div><div class="v">${r.isAirburst ? `${fmt.num(r.airburstAlt / 1000, 1)} km` : r.crater ? fmt.dist(r.crater.diameter) : '—'}</div></div>
+    ${r.water ? `<div class="stat"><div class="k">${water?.lake ? 'Độ sâu hồ' : 'Độ sâu nước'}</div><div class="v">${fmt.dist(r.water.depth)}${water && !water.estimated ? '' : ' (ước lượng)'}</div></div>` : ''}
     <div class="stat"><div class="k">Điểm rơi</div><div class="v">${fmt.num(st.lat, 2)}°, ${fmt.num(st.lng, 2)}°</div></div>`;
   $('aLegend').innerHTML = zones.map(z => `<div><i style="background:${z.c}"></i>${z.l} <span>${fmt.dist(z.r)}</span></div>`).join('');
   $('back').href = `./impact.html?${new URLSearchParams({ d: P.diameter, rho: P.density, v: P.velocity, angle: P.angle, lat: st.lat.toFixed(3), lng: st.lng.toFixed(3), target: P.target })}`;
@@ -164,9 +169,11 @@ function setTerrain(on) { map.setTerrain(on ? { source: 'dem', exaggeration: +$(
 $('aExag').addEventListener('input', e => { $('aExagOut').textContent = `×${e.target.value}`; setTerrain($('aTerrain').checked); });
 $('aExagOut').textContent = `×${$('aExag').value}`;
 
-map.on('click', e => { if (busy) return; marker.addTo(map); st.lat = e.lngLat.lat; st.lng = normLng(e.lngLat.lng); update(); });
+map.on('click', e => { if (busy) return; marker.addTo(map); st.lat = e.lngLat.lat; st.lng = normLng(e.lngLat.lng); update(); refreshWater(); });
 map.on('mousemove', 'zone-fill', () => { map.getCanvas().style.cursor = 'crosshair'; });
 ['aD', 'aV', 'aA', 'aT'].forEach(id => $(id).addEventListener('input', () => update()));
+$('aT').addEventListener('input', refreshWater);
+refreshWater();
 $('aLaunch').addEventListener('click', launch);
 $('aClear').addEventListener('click', () => { craters.length = 0; refreshDem(map); $('aClear').disabled = true; update(); });
 bindSoundToggle($('aSound'));
@@ -196,6 +203,7 @@ async function launch() {
 }
 
 async function play() {
+  await refreshWater();
   let P = p(), r = computeImpact(P);
   const at = { lat: st.lat, lng: st.lng };
   lastR = r;
@@ -208,7 +216,6 @@ async function play() {
   await arrive;
   await tilesReady(2500);   // chờ ô độ cao chi tiết ở điểm đến, nếu không mặt đất thật sẽ lệch khỏi tâm
   await fixCenterElevation(); // ô độ cao ở điểm đến giờ mới tải đủ chi tiết
-  if (P.target === 'water') { P = p(); r = lastR = computeImpact(P); update(); } // độ sâu nước theo ô chi tiết
   // 2) vệt sao băng từ góc trời xuống điểm rơi (góc rơi càng thấp, vệt càng dài và nghiêng)
   // camera vừa bay tới điểm rơi nên điểm rơi nằm ở tâm vùng nhìn (trừ phần bảng che).
   // Không dùng map.project(): hàm này bỏ qua độ cao địa hình nên lệch lên trên.
@@ -259,7 +266,7 @@ async function play() {
   map.getSource(ZONE_SRC).setData(zonesGeo(r, true).geo);
   const sea = r.water && !r.isAirburst;
   toast(r.isAirburst ? 'Nổ trên không!' : 'Va chạm!', sea
-    ? `Nước bị khoét khoang ${fmt.dist(r.water.cavityDiameter)}, sóng cao ${fmt.dist(r.water.rimWaveAmplitude)} ở mép. ${r.crater ? `Đáy biển sâu ${fmt.dist(r.water.depth)} bị đào hố ${fmt.dist(r.crater.diameter)}${r.crater.diameter > 300 ? ' — đang lặn xuống xem…' : '.'}` : 'Nước hãm hết lực, đáy biển không có hố.'}`
+    ? `Nước bị khoét khoang ${fmt.dist(r.water.cavityDiameter)}, sóng cao ${fmt.dist(r.water.rimWaveAmplitude)} ở mép. ${r.crater ? `Đáy ${bed()} sâu ${fmt.dist(r.water.depth)} bị đào hố ${fmt.dist(r.crater.diameter)}${r.crater.diameter > 300 ? ' — đang lặn xuống xem…' : '.'}` : `Nước hãm hết lực, đáy ${bed()} không có hố.`}`
     : r.crater
     ? `Hố ${fmt.dist(r.crater.diameter)}, sâu ${fmt.dist(r.crater.depth)} — đang hạ cánh xuống xem…`
     : `Thiên thạch vỡ ở độ cao ${fmt.num((r.airburstAlt || 0) / 1000, 1)} km nên không tạo hố`, 'warn', 4500);
