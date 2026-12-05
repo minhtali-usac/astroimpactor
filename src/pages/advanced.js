@@ -9,7 +9,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { computeImpact } from '../lib/impact.js';
 import { geodesicRing, normLng } from '../lib/geo.js';
 import * as fmt from '../lib/format.js';
-import { mountTopbar, toast } from '../lib/ui.js';
+import { mountTopbar, toast, initRanges } from '../lib/ui.js';
 import { sfx, bindSoundToggle } from '../lib/sfx.js';
 import { craters, craterFrom, refreshDem, demTiles, waterDepthAt, surfaceAt } from '../lib/crater-dem.js';
 
@@ -28,22 +28,18 @@ $('aD').value = Math.log10(Math.min(Math.max(dM, 1), 10000)).toFixed(2);
 if (q.has('v')) $('aV').value = q.get('v');
 if (q.has('angle')) $('aA').value = q.get('angle');
 if (['sedimentary', 'crystalline', 'water'].includes(q.get('target'))) $('aT').value = q.get('target');
+initRanges(); // tô phần đã chọn của thanh trượt (theo giá trị vừa nhận) và tô lại mỗi khi kéo
 
 // Ảnh vệ tinh Esri. blankTile=false: ô chưa có ảnh trả lỗi thay vì ảnh chữ
-// "Map data not yet available"; khi đó trả ô trong suốt để lộ lớp satLow bên dưới.
+// "Map data not yet available"; khi đó trả ô trong suốt để lộ lớp satLow bên dưới
+// (bộ đệm rỗng: MapLibre tự tạo ảnh 1×1 trong suốt).
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile';
-let blankPng;
 maplibregl.addProtocol('esri', async (params, abort) => {
   try {
     const res = await fetch(`${ESRI}/${params.url.slice(7)}?blankTile=false`, { signal: abort.signal });
     if (res.ok) return { data: await res.arrayBuffer() };
   } catch (e) { if (abort.signal.aborted) throw e; }
-  blankPng ??= (async () => {
-    const cv = new OffscreenCanvas(1, 1);
-    cv.getContext('2d');                                  // convertToBlob cần canvas đã có ngữ cảnh vẽ
-    return (await cv.convertToBlob({ type: 'image/png' })).arrayBuffer();
-  })();
-  return { data: (await blankPng).slice(0) };
+  return { data: new ArrayBuffer(0) };
 });
 
 /** Độ sâu nước ở điểm rơi (tra dữ liệu đáy biển/hồ, bất đồng bộ) */
@@ -93,10 +89,49 @@ const map = new maplibregl.Map({
   zoom: 3,
   pitch: 0,
   maxPitch: 80,
+  // màn hình 4K đặt tỉ lệ 225–300%: vẽ quá 2 điểm ảnh thật mỗi điểm CSS gần như không nét hơn
+  // mà số điểm phải vẽ (và cỡ các khung đệm của địa hình) tăng gấp 1,3–2,3 lần
+  pixelRatio: Math.min(devicePixelRatio, 2),
   attributionControl: false,
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
-map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
+
+/** Thước tỉ lệ tính thẳng từ mức phóng. ScaleControl của MapLibre gọi unproject() hai lần mỗi
+ *  khung hình camera di chuyển; khi bật địa hình, mỗi lần như vậy phải vẽ thêm một lượt toạ độ
+ *  rồi đọc điểm ảnh ngược từ GPU (readPixels), bắt CPU đứng chờ GPU vẽ xong ⇒ tụt khung hình. */
+class ScaleBar {
+  onAdd(m) {
+    this.m = m;
+    this.el = document.createElement('div');
+    this.el.className = 'maplibregl-ctrl maplibregl-ctrl-scale';
+    this.draw = this.draw.bind(this);
+    m.on('move', this.draw);
+    this.draw();
+    return this.el;
+  }
+  onRemove() { this.m.off('move', this.draw); this.el.remove(); }
+  draw() {
+    // mét trên một điểm ảnh CSS ở tâm (mức 0: chu vi xích đạo = 512 điểm ảnh; quả cầu của MapLibre
+    // cũng giữ đúng tỉ lệ này ở tâm)
+    const mpp = 40075016.686 * Math.cos(this.m.getCenter().lat * Math.PI / 180) / (512 * 2 ** this.m.getZoom());
+    const max = 100 * mpp, p = 10 ** Math.floor(Math.log10(max)), d = max / p;
+    const nice = p * (d >= 5 ? 5 : d >= 3 ? 3 : d >= 2 ? 2 : 1);
+    this.el.style.width = `${Math.round(nice / mpp)}px`;
+    this.el.textContent = nice >= 1000 ? `${nice / 1000} km` : `${nice} m`;
+  }
+}
+map.addControl(new ScaleBar(), 'bottom-right');
+
+// Máy có card rời mạnh mà vẫn giật thường là do trình duyệt đang vẽ bằng CPU
+// (tắt tăng tốc phần cứng, trình điều khiển GPU bị chặn, máy ảo/điều khiển từ xa)
+map.once('load', () => {
+  const cv = map.getCanvas(), gl = cv.getContext('webgl2') || cv.getContext('webgl');
+  const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+  const gpu = gl ? String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '';
+  if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(gpu)) {
+    toast('Trình duyệt đang vẽ bằng CPU', 'Tăng tốc phần cứng đang tắt nên bản đồ 3D sẽ rất giật. Bật “Use graphics acceleration when available” (Chrome/Edge: Cài đặt → Hệ thống) rồi mở lại trình duyệt.', 'warn', 12000);
+  }
+});
 
 const marker = new maplibregl.Marker({ color: '#ff7a45' }).setLngLat([st.lng, st.lat]).addTo(map);
 
@@ -179,7 +214,6 @@ $('aExag').addEventListener('input', e => { $('aExagOut').textContent = `×${e.t
 $('aExagOut').textContent = `×${$('aExag').value}`;
 
 map.on('click', e => { if (busy) return; marker.addTo(map); st.lat = e.lngLat.lat; st.lng = normLng(e.lngLat.lng); update(); refreshWater(); });
-map.on('mousemove', 'zone-fill', () => { map.getCanvas().style.cursor = 'crosshair'; });
 ['aD', 'aV', 'aA', 'aT'].forEach(id => $(id).addEventListener('input', () => update()));
 $('aT').addEventListener('input', refreshWater);
 refreshWater();
@@ -245,7 +279,7 @@ async function play() {
   if (P.target === 'water') { await Promise.race([refreshWater(), wait(1500)]); P = p(); r = lastR = computeImpact(P); }
   // bản đồ chưa có ô độ cao ở điểm rơi (trả 0): đặt tạm theo dữ liệu tự tra để camera không
   // lọt dưới núi/cao nguyên băng, nhờ vậy ô ở đó mới được nạp
-  if (ex && g0 != null && !terrainAt(at.lng, at.lat)) { elevAnim++; map.setCenterElevation(g0 * ex); }
+  if (ex && g0 != null && !terrainAt(at.lng, at.lat)) { elevAnim++; setElev(g0 * ex); }
   // chờ ô ở điểm đến (cả ô độ cao ngay điểm rơi), nếu không mặt đất thật sẽ lệch khỏi tâm
   await Promise.all([tilesReady(2500), demAt(at, g0, 3000)]);
   await fixCenterElevation(); // chỉnh theo đúng mặt đất đang hiển thị
@@ -345,7 +379,7 @@ function holdAboveCraters() {
   if (map.getCenterClampedToGround()) map.setCenterClampedToGround(false);
   easeElevation(e);
 }
-map.on('moveend', () => { if (!busy) holdAboveCraters(); });
+map.on('moveend', () => { if (!busy && !ownElev) holdAboveCraters(); });
 $('aExag').addEventListener('change', holdAboveCraters);
 $('aClear').addEventListener('click', holdAboveCraters);
 
@@ -377,21 +411,25 @@ async function fixCenterElevation() {
 function easeElevation(e) {
   const d = Math.abs(map.getCenterElevation() - e);
   if (d <= 1) return Promise.resolve();
-  if (d < 15) { map.setCenterElevation(e); return Promise.resolve(); }
+  if (d < 15) { setElev(e); return Promise.resolve(); }
   // easeTo/flyTo không nội suy elevation khi chỉ đổi mỗi nó, nên tự trượt từng khung hình
   const from = map.getCenterElevation(), dur = Math.min(900, 300 + d * 0.5), t0 = performance.now(), id = ++elevAnim;
   return new Promise(res => {
-    const end = () => { if (id === elevAnim) { if (!map.isEasing()) map.setCenterElevation(e); elevAnim++; } res(); };
+    const end = () => { if (id === elevAnim) { if (!map.isEasing()) setElev(e); elevAnim++; } res(); };
     const guard = setTimeout(end, dur + 300); // rAF bị bóp (tab ẩn) vẫn chốt đúng giá trị cuối
     const step = now => {
       // bị thay bằng lần trượt khác, hoặc camera đang bay (setCenterElevation sẽ cắt ngang chuyến bay)
       if (id !== elevAnim || map.isEasing()) { clearTimeout(guard); if (id === elevAnim) elevAnim++; return res(); }
       const t = Math.min(1, (now - t0) / dur);
       if (t >= 1) { clearTimeout(guard); return end(); }
-      map.setCenterElevation(from + (e - from) * t * (2 - t));
+      setElev(from + (e - from) * t * (2 - t));
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
   });
 }
 let elevAnim = 0;
+/** setCenterElevation() là một jumpTo nên bắn cả moveend; đánh dấu để trình nghe moveend
+ *  không coi đó là người dùng vừa kéo bản đồ rồi khởi động lại vòng trượt ở mỗi khung hình */
+let ownElev = false;
+function setElev(v) { ownElev = true; try { map.setCenterElevation(v); } finally { ownElev = false; } }

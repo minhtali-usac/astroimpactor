@@ -1,5 +1,8 @@
 /* Chế độ 3D nâng cao */
 #map { position: fixed; inset: var(--topbar-h) 0 var(--footer-h) 0; background: #000; }
+/* bấm chỗ nào trên bản đồ cũng là chọn điểm rơi */
+#map .maplibregl-canvas-container.maplibregl-interactive { cursor: crosshair; }
+#map .maplibregl-canvas-container.maplibregl-interactive:active { cursor: grabbing; }
 .adv-panel .panel-body { display: grid; gap: 10px; overflow: auto; }
 .adv-panel .field label { display: flex; justify-content: space-between; font-size: 12px; }
 .adv-panel input[type=range], .adv-panel select { width: 100%; }

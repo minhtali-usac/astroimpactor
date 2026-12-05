@@ -48,6 +48,15 @@ const tileLat = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) / D2
 //  lên mặt nước khi phóng gần và hố đáy biển được khoét đúng chỗ.
 // ---------------------------------------------------------------------------
 const BATHY_Z = 10;
+/** Đọc điểm ảnh của một ảnh. willReadFrequently: canvas nằm ở bộ nhớ thường; mặc định canvas
+ *  nằm trên GPU nên getImageData phải chờ GPU chép ngược về (4–10 ms mỗi ô, chặn luồng chính). */
+function pixelsOf(bmp) {
+  const W = bmp.width, H = bmp.height;
+  const ctx = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0);
+  bmp.close();                                               // đóng xong thì width/height về 0
+  return ctx.getImageData(0, 0, W, H);
+}
 const rawCache = new Map();
 /** Độ cao thô (m) của một ô Terrarium, Float32Array W×W */
 function rawTile(z, x, y) {
@@ -57,9 +66,7 @@ function rawTile(z, x, y) {
     rawCache.set(key, fetch(`${SRC}/${key}.png`).then(r => { if (!r.ok) throw new Error(`DEM ${r.status}`); return r.blob(); })
       .then(b => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))
       .then(bmp => {
-        const W = bmp.width, c = new OffscreenCanvas(W, W).getContext('2d');
-        c.drawImage(bmp, 0, 0);
-        const d = c.getImageData(0, 0, W, W).data, e = new Float32Array(W * W);
+        const W = bmp.width, d = pixelsOf(bmp).data, e = new Float32Array(W * W);
         for (let k = 0; k < e.length; k++) e[k] = d[k * 4] * 256 + d[k * 4 + 1] + d[k * 4 + 2] / 256 - 32768;
         return { W, e };
       })
@@ -209,9 +216,12 @@ async function loadTile(params, abort) {
   }
   tileCache.set(key, job);
   if (tileCache.size > TILE_CACHE_MAX) tileCache.delete(tileCache.keys().next().value);
-  const buf = await job;
+  const out = await job;
   if (abort.signal.aborted) throw new DOMException('Tile request aborted', 'AbortError');
-  return { data: buf.slice(0) };                            // MapLibre có thể chuyển giao (detach) bộ đệm
+  // ô giữ nguyên: PNG gốc (MapLibre tự giải mã ngoài luồng chính). Ô đã sửa: đưa thẳng điểm ảnh,
+  // khỏi nén lại PNG rồi MapLibre giải nén lần nữa. Cả hai đều bị MapLibre chuyển giao
+  // (detach) sang luồng phụ nên mỗi lần xin phải đưa một bản mới.
+  return { data: out instanceof ImageData ? await createImageBitmap(out, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) : out.slice(0) };
 }
 
 async function buildTile(z, x, y, n, lat0, lat1, near) {
@@ -222,11 +232,8 @@ async function buildTile(z, x, y, n, lat0, lat1, near) {
   const polar = isPolar(lat0, lat1);
   if (!near.length && z <= BATHY_Z && !polar) return buf;
 
-  const bmp = await createImageBitmap(new Blob([buf]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  const W = bmp.width, H = bmp.height;
-  const cv = new OffscreenCanvas(W, H), ctx = cv.getContext('2d', { colorSpace: 'srgb' });
-  ctx.drawImage(bmp, 0, 0);
-  const img = ctx.getImageData(0, 0, W, H), px = img.data;
+  const img = pixelsOf(await createImageBitmap(new Blob([buf]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
+  const W = img.width, H = img.height, px = img.data;
   const iced = polar && await fixIce(px, W, H, z, x, y);
   const filled = await fillSeafloor(px, W, H, z, x, y);
   if (!near.length && !filled && !iced) return buf;
@@ -241,8 +248,7 @@ async function buildTile(z, x, y, n, lat0, lat1, near) {
       encode(px, k, px[k] * 256 + px[k + 1] + px[k + 2] / 256 - 32768 + dz);
     }
   }
-  ctx.putImageData(img, 0, 0);
-  return (await cv.convertToBlob({ type: 'image/png' })).arrayBuffer();
+  return img;
 }
 
 maplibregl.addProtocol('crater', loadTile);
