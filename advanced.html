@@ -15,10 +15,12 @@
 </head>
 <body>
   <div id="map"></div>
+  <div class="adv-meteor" id="meteor" aria-hidden="true"></div>
+  <div class="adv-flash" id="aFlash" aria-hidden="true"></div>
 
   <aside class="panel panel-left adv-panel">
     <div class="panel-head">
-      <h2>Bản đồ 3D nâng cao<span class="sub">Ảnh vệ tinh + địa hình thật · bấm lên bản đồ để chọn điểm rơi</span></h2>
+      <h2>Bản đồ 3D nâng cao<span class="sub">Bấm lên bản đồ chọn điểm rơi rồi ném — hố sẽ lõm thật vào địa hình</span></h2>
     </div>
     <div class="panel-body">
       <div class="field">
@@ -41,12 +43,21 @@
           <option value="water">Nước</option>
         </select>
       </div>
-      <label class="adv-check"><input type="checkbox" id="aTerrain" checked /> Địa hình 3D (phóng đại ×1,5)</label>
+      <label class="adv-check"><input type="checkbox" id="aTerrain" checked /> Địa hình 3D</label>
+      <div class="field">
+        <label for="aExag">Phóng đại độ cao <output id="aExagOut"></output></label>
+        <input type="range" id="aExag" min="1" max="5" step="0.5" value="2.5" />
+      </div>
       <div class="adv-stats" id="aStats"></div>
       <div class="adv-legend" id="aLegend"></div>
     </div>
     <div class="panel-foot">
-      <a class="btn btn-block" id="back" href="./impact.html">← Về Destroyer</a>
+      <button class="btn btn-primary btn-lg btn-block" id="aLaunch" disabled>☄️ Ném thiên thạch</button>
+      <div class="adv-row">
+        <button class="btn" id="aClear" disabled title="Lấp hết các hố, trả địa hình về như cũ">↺ Xoá hố</button>
+        <button class="btn" id="aSound" aria-pressed="true">🔊</button>
+        <a class="btn" id="back" href="./impact.html">← Destroyer</a>
+      </div>
     </div>
   </aside>
 

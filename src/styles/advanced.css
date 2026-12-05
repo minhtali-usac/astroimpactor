@@ -13,3 +13,12 @@
 .adv-legend span { float: right; opacity: .75; font-variant-numeric: tabular-nums; }
 .adv-attrib { position: fixed; z-index: 31; right: 8px; bottom: calc(var(--footer-h) + 4px); font-size: 10px; color: #ddd; background: rgba(0,0,0,.55); padding: 2px 6px; border-radius: 4px; pointer-events: none; }
 .maplibregl-ctrl-bottom-right { bottom: calc(var(--footer-h) + 18px) !important; }
+.adv-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; margin-top: 6px; }
+.adv-row .btn { justify-content: center; }
+.adv-meteor { position: fixed; left: 0; top: 0; z-index: 25; width: 140px; height: 10px; margin: -5px 0 0 -10px; pointer-events: none; opacity: 0; transform-origin: 10px 50%;
+  background: linear-gradient(90deg, #fff 0, #ffe08a 6%, rgba(255,140,60,.8) 22%, rgba(255,90,30,0) 100%); border-radius: 6px; filter: drop-shadow(0 0 8px #ffb347); }
+.adv-meteor.on { opacity: 1; }
+.adv-flash { position: fixed; inset: 0; z-index: 26; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at var(--fx, 50%) var(--fy, 50%), #fff 0, rgba(255,220,150,.9) 8%, rgba(255,140,60,.4) 25%, transparent 60%); }
+.adv-flash.go { animation: advFlash 1.6s ease-out; }
+@keyframes advFlash { 0% { opacity: 1 } 100% { opacity: 0 } }

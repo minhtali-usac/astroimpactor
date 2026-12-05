@@ -9,7 +9,9 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { computeImpact } from '../lib/impact.js';
 import { geodesicRing, normLng } from '../lib/geo.js';
 import * as fmt from '../lib/format.js';
-import { mountTopbar } from '../lib/ui.js';
+import { mountTopbar, toast } from '../lib/ui.js';
+import { sfx, bindSoundToggle } from '../lib/sfx.js';
+import { craters, craterFrom, refreshDem, demTiles } from '../lib/crater-dem.js';
 
 const $ = id => document.getElementById(id);
 mountTopbar('advanced');
@@ -44,15 +46,12 @@ const map = new maplibregl.Map({
         tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
         attribution: '© Esri, Maxar, Earthstar Geographics',
       },
-      dem: {
-        type: 'raster-dem', tileSize: 256, maxzoom: 14, encoding: 'terrarium',
-        tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
-        attribution: 'Mapzen Terrarium · AWS Open Data',
-      },
+      dem: { type: 'raster-dem', tileSize: 256, maxzoom: 14, encoding: 'terrarium', tiles: demTiles(), attribution: 'Mapzen Terrarium · AWS Open Data' },
+      demHill: { type: 'raster-dem', tileSize: 256, maxzoom: 14, encoding: 'terrarium', tiles: demTiles() },
     },
     layers: [
       { id: 'sat', type: 'raster', source: 'sat' },
-      { id: 'hill', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': 0.35, 'hillshade-shadow-color': '#000' } },
+      { id: 'hill', type: 'hillshade', source: 'demHill', paint: { 'hillshade-exaggeration': 0.75, 'hillshade-illumination-anchor': 'map', 'hillshade-shadow-color': '#000' } },
     ],
     sky: { 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 6, 0.4, 9, 0] },
   },
@@ -68,7 +67,7 @@ map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-right');
 const marker = new maplibregl.Marker({ color: '#ff7a45' }).setLngLat([st.lng, st.lat]).addTo(map);
 
 const ZONE_SRC = 'zones';
-function zonesGeo(r) {
+function zonesGeo(r, live = false, scale = 1) {
   const z = [];
   r.thermal.filter(t => t.radius > 0).forEach(t => z.push({ r: t.radius, c: '#ffb347', l: `Bỏng: ${t.label ?? 'nhiệt'}`, k: 'thermal' }));
   r.blast.filter(b => b.radius > 0).forEach(b => z.push({ r: b.radius, c: b.color, l: `${b.psi} psi${b.label ? ` · ${b.label}` : ''}`, k: 'blast' }));
@@ -81,14 +80,14 @@ function zonesGeo(r) {
       type: 'FeatureCollection',
       features: z.map((d, i) => ({
         type: 'Feature', id: i,
-        properties: { c: d.c, k: d.k, l: d.l },
-        geometry: { type: 'Polygon', coordinates: [geodesicRing(st.lat, st.lng, Math.min(d.r / 1000, 15000), 180)] },
+        properties: { c: d.c, k: d.k, l: d.l, live: live ? 1 : 0 },
+        geometry: { type: 'Polygon', coordinates: [geodesicRing(st.lat, st.lng, Math.max(0.01, Math.min(d.r * scale / 1000, 15000)), 180)] },
       })),
     },
   };
 }
 
-let lastR = null;
+let lastR = null, busy = false;
 function update(fly = false) {
   const P = p();
   $('aDOut').textContent = fmt.dist(P.diameter);
@@ -97,7 +96,7 @@ function update(fly = false) {
   const r = computeImpact(P);
   lastR = r;
   const { zones, geo } = zonesGeo(r);
-  map.getSource(ZONE_SRC)?.setData(geo);
+  if (!busy) map.getSource(ZONE_SRC)?.setData(geo);
   marker.setLngLat([st.lng, st.lat]);
   $('aStats').innerHTML = `
     <div class="stat"><div class="k">Năng lượng</div><div class="v">${fmt.energy(r.energyMt)}</div></div>
@@ -119,21 +118,111 @@ map.once('style.load', () => {
   map.addSource(ZONE_SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: 'zone-fill', type: 'fill', source: ZONE_SRC, paint: {
     'fill-color': ['get', 'c'],
-    'fill-opacity': ['match', ['get', 'k'], 'crater', 0.55, 'fire', 0.28, 0.12],
+    'fill-opacity': ['*', ['get', 'live'], ['match', ['get', 'k'], 'crater', 0.08, 'fire', 0.1, 0.05]],
   } });
   map.addLayer({ id: 'zone-line', type: 'line', source: ZONE_SRC, paint: {
-    'line-color': ['get', 'c'], 'line-width': ['match', ['get', 'k'], 'crater', 3, 2], 'line-opacity': 0.95,
+    'line-color': ['get', 'c'], 'line-width': ['match', ['get', 'k'], 'crater', 3, 2], 'line-opacity': ['case', ['==', ['get', 'live'], 1], 0.95, 0.6],
+    'line-dasharray': ['case', ['==', ['get', 'live'], 1], ['literal', [1, 0]], ['literal', [2, 2]]],
   } });
   setTerrain($('aTerrain').checked);
   update(true);
+  $('aLaunch').disabled = false;
 });
 
-function setTerrain(on) { map.setTerrain(on ? { source: 'dem', exaggeration: 1.5 } : null); }
+function setTerrain(on) { map.setTerrain(on ? { source: 'dem', exaggeration: +$('aExag').value } : null); }
+$('aExag').addEventListener('input', e => { $('aExagOut').textContent = `×${e.target.value}`; setTerrain($('aTerrain').checked); });
+$('aExagOut').textContent = `×${$('aExag').value}`;
 
-map.on('click', e => { st.lat = e.lngLat.lat; st.lng = normLng(e.lngLat.lng); update(); });
+map.on('click', e => { if (busy) return; marker.addTo(map); st.lat = e.lngLat.lat; st.lng = normLng(e.lngLat.lng); update(); });
 map.on('mousemove', 'zone-fill', () => { map.getCanvas().style.cursor = 'crosshair'; });
 ['aD', 'aV', 'aA', 'aT'].forEach(id => $(id).addEventListener('input', () => update()));
+$('aLaunch').addEventListener('click', launch);
+$('aClear').addEventListener('click', () => { craters.length = 0; refreshDem(map); $('aClear').disabled = true; update(); });
+bindSoundToggle($('aSound'));
 $('aTerrain').addEventListener('change', e => setTerrain(e.target.checked));
 document.addEventListener('keydown', e => { if (e.key === 'f' && !e.target.closest('input,select')) flyToImpact(); });
 update();
-if (new URLSearchParams(location.search).has('debug')) window.IMPACTOR = { map };
+if (new URLSearchParams(location.search).has('debug')) window.IMPACTOR = { map, craters };
+
+// ---------------------------------------------------------------------------
+//  Ném thiên thạch: bay camera → vệt sao băng → chớp sáng → sóng xung kích lan ra → hố lõm
+// ---------------------------------------------------------------------------
+const wait = ms => new Promise(r => setTimeout(r, ms));
+// chờ camera bay xong; có hạn giờ phòng khi chuyển động bị ngắt giữa chừng
+const settle = ms => new Promise(r => { const t = setTimeout(r, ms + 400); map.once('moveend', () => { clearTimeout(t); setTimeout(r, 50); }); });
+
+async function launch() {
+  if (busy || !map.getSource(ZONE_SRC)) return;
+  busy = true; $('aLaunch').disabled = true;
+  try { await play(); } finally { busy = false; $('aLaunch').disabled = false; }
+}
+
+async function play() {
+  const P = p(), r = computeImpact(P), at = { lat: st.lat, lng: st.lng };
+  lastR = r;
+  // 1) nhìn nghiêng vào điểm rơi ở tầm thấy cả vùng 5 psi
+  const R5 = Math.max(r.blast.find(b => b.psi === 5)?.radius ?? 5e4, r.crater ? r.crater.diameter * 3 : 0, 3000) / 1000;
+  map.getSource(ZONE_SRC).setData({ type: 'FeatureCollection', features: [] });
+  map.stop();
+  const arrive = settle(1800);
+  map.flyTo({ center: [at.lng, at.lat], zoom: zoomFor(R5 * 2.2), pitch: 62, bearing: -25, duration: 1800, padding: pad() });
+  await arrive;
+  // 2) vệt sao băng từ góc trời xuống điểm rơi (góc rơi càng thấp, vệt càng dài và nghiêng)
+  const end = map.project([at.lng, at.lat]);
+  const len = Math.min(innerWidth, innerHeight) * (0.55 + 0.4 * Math.cos(P.angle * Math.PI / 180));
+  const dir = { x: Math.cos(P.angle * Math.PI / 180), y: -Math.sin(P.angle * Math.PI / 180) };
+  const start = { x: end.x + dir.x * len, y: end.y + dir.y * len };
+  const met = $('meteor'), dur = 1500;
+  met.style.setProperty('--rot', `${Math.atan2(-dir.y, -dir.x)}rad`);
+  met.classList.add('on');
+  sfx.whistle(dur / 1000);
+  const t0 = performance.now();
+  await new Promise(res => {
+    const step = now => {
+      const t = Math.min(1, (now - t0) / dur), e = t * t;
+      met.style.transform = `translate(${start.x + (end.x - start.x) * e}px, ${start.y + (end.y - start.y) * e}px) rotate(var(--rot)) scale(${0.5 + t})`;
+      if (t < 1) requestAnimationFrame(step); else res();
+    };
+    requestAnimationFrame(step);
+    setTimeout(res, dur + 400); // khi tab bị ẩn rAF dừng, vẫn đi tiếp
+  });
+  met.classList.remove('on');
+  // 3) chớp sáng + tiếng nổ
+  const fl = $('aFlash');
+  fl.style.setProperty('--fx', `${end.x}px`); fl.style.setProperty('--fy', `${end.y}px`);
+  fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go');
+  sfx.boom(r.energyMt);
+  marker.remove();
+  // 4) khoét hố vào địa hình
+  if (r.crater) {
+    craters.push({ ...craterFrom(at.lat, at.lng, r.crater), prog: 1 });
+    refreshDem(map);
+    $('aClear').disabled = false;
+  }
+  // 5) sóng xung kích lan ra
+  const t1 = performance.now(), grow = 2200;
+  await new Promise(res => {
+    const step = now => {
+      const t = Math.min(1, (now - t1) / grow);
+      map.getSource(ZONE_SRC).setData(zonesGeo(r, true, 1 - (1 - t) ** 3).geo);
+      if (t < 1) setTimeout(() => requestAnimationFrame(step), 40); else res();
+    };
+    requestAnimationFrame(step);
+  });
+  map.getSource(ZONE_SRC).setData(zonesGeo(r, true).geo);
+  toast(r.isAirburst ? 'Nổ trên không!' : 'Va chạm!', r.crater
+    ? `Hố ${fmt.dist(r.crater.diameter)}, sâu ${fmt.dist(r.crater.depth)} — đang hạ cánh xuống xem…`
+    : `Thiên thạch vỡ ở độ cao ${fmt.num((r.airburstAlt || 0) / 1000, 1)} km nên không tạo hố`, 'warn', 4500);
+  // 6) sà xuống sát mép hố để thấy độ lõm
+  if (r.crater) {
+    await wait(600);
+    const down = settle(3500);
+    map.flyTo({ center: [at.lng, at.lat], zoom: zoomFor(r.crater.diameter / 1000 * 2.4), pitch: 70, bearing: map.getBearing() + 40, duration: 3500, padding: pad() });
+    await down;
+  }
+}
+
+function zoomFor(spanKm) {
+  return Math.max(1.2, Math.min(15.5, Math.log2((40075 * Math.cos(st.lat * Math.PI / 180) * innerHeight) / (Math.max(spanKm, 0.2) * 512))));
+}
+const pad = () => (innerWidth > 760 ? { left: 340, top: 0, right: 0, bottom: 0 } : { left: 0, top: 0, right: 0, bottom: 0 });
