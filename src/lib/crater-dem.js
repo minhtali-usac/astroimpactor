@@ -125,32 +125,111 @@ async function fillSeafloor(px, W, H, z, x, y) {
   }
   return changed;
 }
+// ---------------------------------------------------------------------------
+//  Vùng băng (Greenland, Nam Cực…): ô Terrarium mức 5–10 là đá gốc DƯỚI lớp băng
+//  (Vostok −88 m thay vì 3500 m), mức ≥ 11 là mặt băng nhưng trên thềm băng có
+//  chỗ hỏng tới −14 000 m. Mức 4 là mặt băng, và gần cực mỗi điểm ảnh chỉ còn
+//  1,5–3 km nên đủ làm chuẩn cho mặt băng vốn rất phẳng.
+// ---------------------------------------------------------------------------
+const POLAR_N = 58, POLAR_S = -60, REF_Z = 4;
+const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+const isPolar = (lat0, lat1) => lat1 > POLAR_N || lat0 < POLAR_S;
+/** Đưa điểm đá gốc/hỏng về mặt băng theo ô mức 4. Trả true nếu có thay. */
+async function fixIce(px, W, H, z, x, y) {
+  if (z <= REF_Z) return false;
+  const s = 2 ** (z - REF_Z), x0 = Math.floor(x / s), y0 = Math.floor(y / s);
+  let ref;
+  try { ref = await rawTile(REF_Z, x0, y0); } catch { return false; }
+  let changed = false;
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const k = (j * W + i) * 4, e = px[k] * 256 + px[k + 1] + px[k + 2] / 256 - 32768;
+    const r = sample(ref, (x - x0 * s + (i + 0.5) / W) / s, (y - y0 * s + (j + 0.5) / H) / s);
+    let v = e;
+    if (z <= BATHY_Z) {
+      // đá gốc dưới băng: thấp hơn mặt băng quá 150 m thì kéo dần lên (150→450 m chuyển tiếp mềm, không thành vách)
+      if (r > 0 && r - e > 150) v = e + (r - e) * smooth(150, 450, r - e);
+    } else if (r - e > 2000 || e < -11000) v = r;              // ô chi tiết hỏng trên thềm băng
+    if (v !== e) { encode(px, k, v); changed = true; }
+  }
+  return changed;
+}
+
+/**
+ * Độ cao mặt đất (m, chưa phóng đại) tại một điểm, tự tra từ ô gốc mức 12 với cùng
+ * quy tắc như ô hiển thị (mặt băng, đáy biển, các hố đã khoét). Không phụ thuộc
+ * trạng thái bản đồ: queryTerrainElevation() trả 0 khi ô chưa tải xong hoặc khi
+ * camera đang ở dưới mặt đất, nên không tin được lúc vừa bay tới hay vừa xoá hố.
+ */
+export async function surfaceAt(lat, lng) {
+  let e = await elevationAt(lat, lng, 12);
+  if (lat > POLAR_N || lat < POLAR_S) {
+    const r = await elevationAt(lat, lng, REF_Z).catch(() => e);
+    if (r - e > 2000 || e < -11000) e = r;
+  }
+  if (Math.abs(e) < 1) {
+    const p = await elevationAt(lat, lng, BATHY_Z).catch(() => 0);
+    if (p < -1) e = p;
+  }
+  for (const c of craters) {
+    if (c.prog <= 0) continue;
+    const r = distM(c.lat, c.lng, lat, lng);
+    if (r < c.R * 4) e += profile(c, r);
+  }
+  return e;
+}
+
 function encode(px, k, e) {
   const v = Math.max(0, Math.min(65535.99, e + 32768));
   px[k] = Math.floor(v / 256); px[k + 1] = Math.floor(v) % 256; px[k + 2] = Math.floor((v % 1) * 256); px[k + 3] = 255;
 }
 
+// ---------------------------------------------------------------------------
+//  Bộ nhớ đệm ô đã xử lý. Lớp địa hình 3D và lớp đổ bóng xin cùng một ô, và mỗi
+//  lần thêm/xoá hố mọi ô được xin lại; nhưng ô không ở gần hố nào thì kết quả y
+//  hệt lần trước. Khoá theo ô + các hố ở gần nên chỉ ô quanh hố phải làm lại,
+//  tránh nghẽn hàng đợi tải (trình duyệt chỉ mở ~6 kết nối tới một máy chủ).
+// ---------------------------------------------------------------------------
+const tileCache = new Map();
+const TILE_CACHE_MAX = 200;
+
 async function loadTile(params, abort) {
   const [z, x, y] = params.url.split('://')[1].split('/').slice(1).map(Number);
-  const res = await fetch(`${SRC}/${z}/${x}/${y}.png`, { signal: abort.signal });
-  if (!res.ok) throw new Error(`DEM ${res.status}`);
-  const buf = await res.arrayBuffer();
   const n = 2 ** z;
-  // ô nào nằm ngoài tầm ảnh hưởng của mọi hố thì trả nguyên
   const lat0 = tileLat(y + 1, n), lat1 = tileLat(y, n), lng0 = (x / n) * 360 - 180, lng1 = ((x + 1) / n) * 360 - 180;
   const near = craters.filter(c => {
     const cl = Math.max(lat0, Math.min(lat1, c.lat)), cg = Math.max(lng0, Math.min(lng1, c.lng));
     return c.prog > 0 && distM(c.lat, c.lng, cl, cg) < c.R * 4;
   });
-  if (!near.length && z <= BATHY_Z) return { data: buf };
+  const key = `${z}/${x}/${y}` + near.map(c => `|${c.lat},${c.lng},${c.R},${c.depth},${c.prog}`).join('');
+  let job = tileCache.get(key);
+  if (job) tileCache.delete(key);                           // đưa lên cuối (dùng gần nhất)
+  else {
+    job = buildTile(z, x, y, n, lat0, lat1, near);
+    job.catch(() => tileCache.delete(key));
+  }
+  tileCache.set(key, job);
+  if (tileCache.size > TILE_CACHE_MAX) tileCache.delete(tileCache.keys().next().value);
+  const buf = await job;
+  if (abort.signal.aborted) throw new DOMException('Tile request aborted', 'AbortError');
+  return { data: buf.slice(0) };                            // MapLibre có thể chuyển giao (detach) bộ đệm
+}
+
+async function buildTile(z, x, y, n, lat0, lat1, near) {
+  const res = await fetch(`${SRC}/${z}/${x}/${y}.png`);
+  if (!res.ok) throw new Error(`DEM ${res.status}`);
+  const buf = await res.arrayBuffer();
+  // ô nào nằm ngoài tầm ảnh hưởng của mọi hố thì trả nguyên
+  const polar = isPolar(lat0, lat1);
+  if (!near.length && z <= BATHY_Z && !polar) return buf;
 
   const bmp = await createImageBitmap(new Blob([buf]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const W = bmp.width, H = bmp.height;
   const cv = new OffscreenCanvas(W, H), ctx = cv.getContext('2d', { colorSpace: 'srgb' });
   ctx.drawImage(bmp, 0, 0);
   const img = ctx.getImageData(0, 0, W, H), px = img.data;
+  const iced = polar && await fixIce(px, W, H, z, x, y);
   const filled = await fillSeafloor(px, W, H, z, x, y);
-  if (!near.length && !filled) return { data: buf };
+  if (!near.length && !filled && !iced) return buf;
   for (let j = 0; near.length && j < H; j++) {
     const lat = tileLat(y + (j + 0.5) / H, n);
     for (let i = 0; i < W; i++) {
@@ -163,7 +242,7 @@ async function loadTile(params, abort) {
     }
   }
   ctx.putImageData(img, 0, 0);
-  return { data: await (await cv.convertToBlob({ type: 'image/png' })).arrayBuffer() };
+  return (await cv.convertToBlob({ type: 'image/png' })).arrayBuffer();
 }
 
 maplibregl.addProtocol('crater', loadTile);

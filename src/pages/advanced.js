@@ -11,7 +11,7 @@ import { geodesicRing, normLng } from '../lib/geo.js';
 import * as fmt from '../lib/format.js';
 import { mountTopbar, toast } from '../lib/ui.js';
 import { sfx, bindSoundToggle } from '../lib/sfx.js';
-import { craters, craterFrom, refreshDem, demTiles, waterDepthAt } from '../lib/crater-dem.js';
+import { craters, craterFrom, refreshDem, demTiles, waterDepthAt, surfaceAt } from '../lib/crater-dem.js';
 
 const $ = id => document.getElementById(id);
 mountTopbar('advanced');
@@ -38,8 +38,12 @@ maplibregl.addProtocol('esri', async (params, abort) => {
     const res = await fetch(`${ESRI}/${params.url.slice(7)}?blankTile=false`, { signal: abort.signal });
     if (res.ok) return { data: await res.arrayBuffer() };
   } catch (e) { if (abort.signal.aborted) throw e; }
-  blankPng ??= await new OffscreenCanvas(1, 1).convertToBlob({ type: 'image/png' }).then(b => b.arrayBuffer());
-  return { data: blankPng.slice(0) };
+  blankPng ??= (async () => {
+    const cv = new OffscreenCanvas(1, 1);
+    cv.getContext('2d');                                  // convertToBlob cần canvas đã có ngữ cảnh vẽ
+    return (await cv.convertToBlob({ type: 'image/png' })).arrayBuffer();
+  })();
+  return { data: (await blankPng).slice(0) };
 });
 
 /** Độ sâu nước ở điểm rơi (tra dữ liệu đáy biển/hồ, bất đồng bộ) */
@@ -65,7 +69,12 @@ const map = new maplibregl.Map({
   container: 'map',
   style: {
     version: 8,
-    projection: { type: 'globe' },
+    // 'globe' của MapLibre = quả cầu tới mức 10, phẳng từ mức 12. Ở dạng quả cầu camera luôn
+    // nhìn vào mặt cầu ở mực nước biển (bỏ qua độ cao tâm nhìn), nên ở mức 8–11 trên vùng cao
+    // (băng Greenland, Tây Tạng…) điểm rơi và hố lệch hẳn lên trên. Chuyển sang phẳng sớm hơn
+    // (vùng cực cần sớm nhất vì cùng mức phóng thì mỗi điểm ảnh chỉ còn cos(vĩ độ) mét):
+    // nhìn cả châu lục trở ra vẫn là quả cầu, phóng gần thì độ cao luôn được tính đúng.
+    projection: { type: ['interpolate', ['linear'], ['zoom'], 3, 'vertical-perspective', 5, 'mercator'] },
     sources: {
       sat: { type: 'raster', tileSize: 256, maxzoom: 18, tiles: ['esri://{z}/{y}/{x}'], attribution: '© Esri, Maxar, Earthstar Geographics' },
       // giữa đại dương Esri chỉ có ảnh tới mức 13: lớp này phóng to ảnh mức ≤13 làm nền
@@ -194,7 +203,17 @@ const tilesReady = ms => new Promise(r => {
   function done() { clearTimeout(t); map.off('idle', done); r(); }
   map.on('idle', done);
 });
-const settle = ms => new Promise(r => { const t = setTimeout(r, ms + 400); map.once('moveend', () => { clearTimeout(t); setTimeout(r, 50); }); });
+// hạn giờ của settle() có thể hết khi camera vẫn còn bay (máy chậm, tab chạy nền):
+// chờ thêm tới khi dừng hẳn, nếu không mọi chỉnh độ cao sẽ bị chuyến bay ghi đè
+const still = ms => (map.isMoving() ? new Promise(r => { const t = setTimeout(r, ms); map.once('moveend', () => { clearTimeout(t); r(); }); }) : Promise.resolve());
+/** Chờ tới khi bản đồ thật sự có độ cao ở điểm rơi (queryTerrainElevation khác 0).
+ *  Ở mực nước biển 0 là giá trị thật nên không chờ. */
+async function demAt(at, g, ms) {
+  if (!map.getTerrain() || g == null || Math.abs(g) < 5) return;
+  const t0 = performance.now();
+  while (!terrainAt(at.lng, at.lat) && performance.now() - t0 < ms) await wait(100);
+}
+const settle =ms => new Promise(r => { const t = setTimeout(r, ms + 400); map.once('moveend', () => { clearTimeout(t); setTimeout(r, 50); }); });
 
 async function launch() {
   if (busy || !map.getSource(ZONE_SRC)) return;
@@ -203,19 +222,33 @@ async function launch() {
 }
 
 async function play() {
-  await refreshWater();
-  let P = p(), r = computeImpact(P);
   const at = { lat: st.lat, lng: st.lng };
+  // độ cao mặt đất ở điểm rơi tự tra từ dữ liệu gốc (ô ở đó có thể chưa tải nên bản đồ chưa biết).
+  // Chạy song song với chuyến bay: yêu cầu tải có thể phải xếp hàng sau các ô bản đồ.
+  const g0p = surfaceAt(at.lat, at.lng).catch(() => null);
+  await Promise.race([refreshWater(), wait(1500)]);         // thường đã tra xong lúc chọn điểm
+  let P = p(), r = computeImpact(P);
   lastR = r;
   // 1) nhìn nghiêng vào điểm rơi ở tầm thấy cả vùng 5 psi
   const R5 = Math.max(r.blast.find(b => b.psi === 5)?.radius ?? 5e4, r.crater ? r.crater.diameter * 3 : 0, 3000) / 1000;
   map.getSource(ZONE_SRC).setData({ type: 'FeatureCollection', features: [] });
   map.stop();
   const arrive = settle(1800);
-  map.flyTo({ center: [at.lng, at.lat], zoom: zoomFor(R5 * 2.2), pitch: 62, bearing: -25, duration: 1800, padding: pad(), elevation: terrainAt(at.lng, at.lat) });
+  // Lưu ý: khi bật địa hình, flyTo của MapLibre bỏ qua `elevation` và tự lấy theo ô đang có;
+  // độ cao đúng được đặt lại sau khi tới nơi.
+  const ex = map.getTerrain()?.exaggeration;
+  map.flyTo({ center: [at.lng, at.lat], zoom: zoomFor(R5 * 2.2), pitch: 62, bearing: -25, duration: 1800, padding: pad(),
+    ...(ex ? {} : { elevation: 0 }) });
   await arrive;
-  await tilesReady(2500);   // chờ ô độ cao chi tiết ở điểm đến, nếu không mặt đất thật sẽ lệch khỏi tâm
-  await fixCenterElevation(); // ô độ cao ở điểm đến giờ mới tải đủ chi tiết
+  await still(4000);
+  const g0 = await Promise.race([g0p, wait(3000).then(() => null)]);
+  if (P.target === 'water') { await Promise.race([refreshWater(), wait(1500)]); P = p(); r = lastR = computeImpact(P); }
+  // bản đồ chưa có ô độ cao ở điểm rơi (trả 0): đặt tạm theo dữ liệu tự tra để camera không
+  // lọt dưới núi/cao nguyên băng, nhờ vậy ô ở đó mới được nạp
+  if (ex && g0 != null && !terrainAt(at.lng, at.lat)) { elevAnim++; map.setCenterElevation(g0 * ex); }
+  // chờ ô ở điểm đến (cả ô độ cao ngay điểm rơi), nếu không mặt đất thật sẽ lệch khỏi tâm
+  await Promise.all([tilesReady(2500), demAt(at, g0, 3000)]);
+  await fixCenterElevation(); // chỉnh theo đúng mặt đất đang hiển thị
   // 2) vệt sao băng từ góc trời xuống điểm rơi (góc rơi càng thấp, vệt càng dài và nghiêng)
   // camera vừa bay tới điểm rơi nên điểm rơi nằm ở tâm vùng nhìn (trừ phần bảng che).
   // Không dùng map.project(): hàm này bỏ qua độ cao địa hình nên lệch lên trên.
@@ -248,7 +281,9 @@ async function play() {
   // 4) khoét hố vào địa hình
   if (r.crater) {
     const exag = map.getTerrain()?.exaggeration || 1;
-    const ground = (map.queryTerrainElevation([at.lng, at.lat]) ?? 0) / exag; // độ cao mặt đất trước va chạm
+    // độ cao mặt đất trước va chạm (nếu lúc nãy tra chưa xong thì chờ thêm chút)
+    const ground = g0 ?? await Promise.race([g0p, wait(1500).then(() => null)])
+      ?? (map.queryTerrainElevation([at.lng, at.lat]) ?? 0) / exag;
     craters.push({ ...craterFrom(at.lat, at.lng, r.crater), prog: 1, ground });
     refreshDem(map);
     $('aClear').disabled = false;
@@ -322,11 +357,20 @@ function terrainAt(lng, lat) {
 }
 /** Đặt tâm nhìn đúng độ cao mặt đất. MapLibre đôi khi giữ độ cao tâm = 0 sau flyTo
  *  dù đang bám đất, làm điểm nhìn bị lệch lên trên màn hình. */
-function fixCenterElevation() {
+async function fixCenterElevation() {
   const { lat, lng } = map.getCenter();
-  const e = terrainAt(lng, lat);
+  let e = terrainAt(lng, lat);
   if (map.getCenterClampedToGround()) map.setCenterClampedToGround(false);
-  return e === undefined ? Promise.resolve() : easeElevation(e);
+  // MapLibre trả 0 (không phải null) khi ô chưa tải xong (vừa xoá hố, vừa bay tới) hoặc
+  // khi camera lọt dưới mặt đất (cao nguyên băng) ⇒ tự tra lại cho chắc
+  if (!e && map.getTerrain()) {
+    const g = await surfaceAt(lat, lng).catch(() => null);
+    const c = map.getCenter(), ex = map.getTerrain()?.exaggeration;
+    if (c.lat !== lat || c.lng !== lng || !ex) return;           // camera đã đi chỗ khác / tắt địa hình
+    if (g != null) e = g * ex;
+  }
+  if (e === undefined) return;
+  return easeElevation(e);
 }
 /** Trượt độ cao tâm nhìn tới e thay vì nhảy tức thì (tránh camera giật khi ô độ cao
  *  chi tiết tải xong sau khi bay tới). Chênh ít thì đặt luôn. */
