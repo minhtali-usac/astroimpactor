@@ -153,6 +153,13 @@ if (new URLSearchParams(location.search).has('debug')) window.IMPACTOR = { map, 
 // ---------------------------------------------------------------------------
 const wait = ms => new Promise(r => setTimeout(r, ms));
 // chờ camera bay xong; có hạn giờ phòng khi chuyển động bị ngắt giữa chừng
+// chờ bản đồ tải xong các ô đang thấy (sự kiện idle); có hạn giờ phòng mạng chậm
+const tilesReady = ms => new Promise(r => {
+  if (map.areTilesLoaded() && map.loaded()) return r();
+  const t = setTimeout(done, ms);
+  function done() { clearTimeout(t); map.off('idle', done); r(); }
+  map.on('idle', done);
+});
 const settle = ms => new Promise(r => { const t = setTimeout(r, ms + 400); map.once('moveend', () => { clearTimeout(t); setTimeout(r, 50); }); });
 
 async function launch() {
@@ -171,6 +178,7 @@ async function play() {
   const arrive = settle(1800);
   map.flyTo({ center: [at.lng, at.lat], zoom: zoomFor(R5 * 2.2), pitch: 62, bearing: -25, duration: 1800, padding: pad(), elevation: terrainAt(at.lng, at.lat) });
   await arrive;
+  await tilesReady(2500);   // chờ ô độ cao chi tiết ở điểm đến, nếu không mặt đất thật sẽ lệch khỏi tâm
   await fixCenterElevation(); // ô độ cao ở điểm đến giờ mới tải đủ chi tiết
   // 2) vệt sao băng từ góc trời xuống điểm rơi (góc rơi càng thấp, vệt càng dài và nghiêng)
   // camera vừa bay tới điểm rơi nên điểm rơi nằm ở tâm vùng nhìn (trừ phần bảng che).
