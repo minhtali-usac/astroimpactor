@@ -29,9 +29,30 @@ if (q.has('v')) $('aV').value = q.get('v');
 if (q.has('angle')) $('aA').value = q.get('angle');
 if (['sedimentary', 'crystalline', 'water'].includes(q.get('target'))) $('aT').value = q.get('target');
 
+// Ảnh vệ tinh Esri. blankTile=false: ô chưa có ảnh trả lỗi thay vì ảnh chữ
+// "Map data not yet available"; khi đó trả ô trong suốt để lộ lớp satLow bên dưới.
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile';
+let blankPng;
+maplibregl.addProtocol('esri', async (params, abort) => {
+  try {
+    const res = await fetch(`${ESRI}/${params.url.slice(7)}?blankTile=false`, { signal: abort.signal });
+    if (res.ok) return { data: await res.arrayBuffer() };
+  } catch (e) { if (abort.signal.aborted) throw e; }
+  blankPng ??= await new OffscreenCanvas(1, 1).convertToBlob({ type: 'image/png' }).then(b => b.arrayBuffer());
+  return { data: blankPng.slice(0) };
+});
+
+/** Độ sâu nước thật (m) ở điểm rơi theo dữ liệu đáy biển; null nếu không phải biển hoặc chưa có dữ liệu */
+function seaDepth(lat, lng) {
+  const e = map?.getTerrain() ? map.queryTerrainElevation([lng, lat]) : null;
+  if (e == null) return null;
+  const z = e / map.getTerrain().exaggeration;
+  return z < -5 ? -z : null;
+}
 const p = () => ({
   diameter: Math.round(10 ** +$('aD').value), velocity: +$('aV').value, angle: +$('aA').value,
   density: st.rho, target: $('aT').value,
+  ...($('aT').value === 'water' && seaDepth(st.lat, st.lng) ? { waterDepth: Math.round(seaDepth(st.lat, st.lng)) } : {}),
 });
 
 // ---- bản đồ ----
@@ -41,15 +62,14 @@ const map = new maplibregl.Map({
     version: 8,
     projection: { type: 'globe' },
     sources: {
-      sat: {
-        type: 'raster', tileSize: 256, maxzoom: 18,
-        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-        attribution: '© Esri, Maxar, Earthstar Geographics',
-      },
+      sat: { type: 'raster', tileSize: 256, maxzoom: 18, tiles: ['esri://{z}/{y}/{x}'], attribution: '© Esri, Maxar, Earthstar Geographics' },
+      // giữa đại dương Esri chỉ có ảnh tới mức 13: lớp này phóng to ảnh mức ≤13 làm nền
+      satLow: { type: 'raster', tileSize: 256, maxzoom: 13, tiles: ['esri://{z}/{y}/{x}'] },
       dem: { type: 'raster-dem', tileSize: 256, maxzoom: 14, encoding: 'terrarium', tiles: demTiles(), attribution: 'Mapzen Terrarium · AWS Open Data' },
       demHill: { type: 'raster-dem', tileSize: 256, maxzoom: 14, encoding: 'terrarium', tiles: demTiles() },
     },
     layers: [
+      { id: 'satLow', type: 'raster', source: 'satLow' },
       { id: 'sat', type: 'raster', source: 'sat' },
       { id: 'hill', type: 'hillshade', source: 'demHill', paint: { 'hillshade-exaggeration': 0.75, 'hillshade-illumination-anchor': 'map', 'hillshade-shadow-color': '#000' } },
     ],
@@ -72,9 +92,15 @@ function zonesGeo(r, live = false, scale = 1) {
   r.thermal.filter(t => t.radius > 0).forEach(t => z.push({ r: t.radius, c: '#ffb347', l: `Bỏng: ${t.label ?? 'nhiệt'}`, k: 'thermal' }));
   r.blast.filter(b => b.radius > 0).forEach(b => z.push({ r: b.radius, c: b.color, l: `${b.psi} psi${b.label ? ` · ${b.label}` : ''}`, k: 'blast' }));
   if (r.fireballRadius > 0) z.push({ r: r.fireballRadius, c: '#ffe08a', l: 'Quả cầu lửa', k: 'fire' });
+  if (r.water) {
+    const w = r.water, rc = w.cavityDiameter / 2;
+    if (w.rimWaveAmplitude > 10) z.push({ r: w.rimWaveAmplitude * rc / 10, c: '#2f8fff', l: 'Sóng thần cao ≥ 10 m', k: 'wave' });
+    z.push({ r: rc, c: '#7fd8ff', l: 'Khoang nước bị khoét', k: 'cavity' });
+  }
   if (r.crater) {
-    z.push({ r: r.crater.diameter * 1.3, c: '#f1e2c4', l: 'Đất đá văng ra', k: 'ejecta' });
-    z.push({ r: r.crater.diameter / 2, c: '#3a2414', l: 'Hố va chạm', k: 'crater' });
+    const sea = r.crater.seafloor;
+    if (!sea) z.push({ r: r.crater.diameter * 1.3, c: '#f1e2c4', l: 'Đất đá văng ra', k: 'ejecta' });
+    z.push({ r: r.crater.diameter / 2, c: '#3a2414', l: sea ? 'Hố dưới đáy biển' : 'Hố va chạm', k: 'crater' });
   }
   z.sort((a, b) => b.r - a.r);
   return {
@@ -103,7 +129,8 @@ function update(fly = false) {
   marker.setLngLat([st.lng, st.lat]);
   $('aStats').innerHTML = `
     <div class="stat"><div class="k">Năng lượng</div><div class="v">${fmt.energy(r.energyMt)}</div></div>
-    <div class="stat"><div class="k">${r.isAirburst ? 'Nổ trên không ở' : 'Hố va chạm'}</div><div class="v">${r.isAirburst ? `${fmt.num(r.airburstAlt / 1000, 1)} km` : r.crater ? fmt.dist(r.crater.diameter) : '—'}</div></div>
+    <div class="stat"><div class="k">${r.isAirburst ? 'Nổ trên không ở' : r.crater?.seafloor ? 'Hố đáy biển' : 'Hố va chạm'}</div><div class="v">${r.isAirburst ? `${fmt.num(r.airburstAlt / 1000, 1)} km` : r.crater ? fmt.dist(r.crater.diameter) : '—'}</div></div>
+    ${r.water ? `<div class="stat"><div class="k">Độ sâu nước</div><div class="v">${fmt.dist(r.water.depth)}${P.waterDepth ? '' : ' (ước lượng)'}</div></div>` : ''}
     <div class="stat"><div class="k">Điểm rơi</div><div class="v">${fmt.num(st.lat, 2)}°, ${fmt.num(st.lng, 2)}°</div></div>`;
   $('aLegend').innerHTML = zones.map(z => `<div><i style="background:${z.c}"></i>${z.l} <span>${fmt.dist(z.r)}</span></div>`).join('');
   $('back').href = `./impact.html?${new URLSearchParams({ d: P.diameter, rho: P.density, v: P.velocity, angle: P.angle, lat: st.lat.toFixed(3), lng: st.lng.toFixed(3), target: P.target })}`;
@@ -121,10 +148,10 @@ map.once('style.load', () => {
   map.addSource(ZONE_SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: 'zone-fill', type: 'fill', source: ZONE_SRC, paint: {
     'fill-color': ['get', 'c'],
-    'fill-opacity': ['*', ['get', 'live'], ['match', ['get', 'k'], 'crater', 0.3, 'ejecta', 0.2, 'fire', 0.1, 0.05]],
+    'fill-opacity': ['*', ['get', 'live'], ['match', ['get', 'k'], 'crater', 0.3, 'ejecta', 0.2, 'cavity', 0.35, 'wave', 0.12, 'fire', 0.1, 0.05]],
   } });
   map.addLayer({ id: 'zone-line', type: 'line', source: ZONE_SRC, paint: {
-    'line-color': ['get', 'c'], 'line-width': ['match', ['get', 'k'], 'crater', 3, 'ejecta', 0, 2], 'line-opacity': ['case', ['==', ['get', 'live'], 1], 0.95, 0.6],
+    'line-color': ['get', 'c'], 'line-width': ['match', ['get', 'k'], 'crater', 3, 'cavity', 3, 'ejecta', 0, 2], 'line-opacity': ['case', ['==', ['get', 'live'], 1], 0.95, 0.6],
     'line-dasharray': ['case', ['==', ['get', 'live'], 1], ['literal', [1, 0]], ['literal', [2, 2]]],
   } });
   setTerrain($('aTerrain').checked);
@@ -169,7 +196,8 @@ async function launch() {
 }
 
 async function play() {
-  const P = p(), r = computeImpact(P), at = { lat: st.lat, lng: st.lng };
+  let P = p(), r = computeImpact(P);
+  const at = { lat: st.lat, lng: st.lng };
   lastR = r;
   // 1) nhìn nghiêng vào điểm rơi ở tầm thấy cả vùng 5 psi
   const R5 = Math.max(r.blast.find(b => b.psi === 5)?.radius ?? 5e4, r.crater ? r.crater.diameter * 3 : 0, 3000) / 1000;
@@ -180,6 +208,7 @@ async function play() {
   await arrive;
   await tilesReady(2500);   // chờ ô độ cao chi tiết ở điểm đến, nếu không mặt đất thật sẽ lệch khỏi tâm
   await fixCenterElevation(); // ô độ cao ở điểm đến giờ mới tải đủ chi tiết
+  if (P.target === 'water') { P = p(); r = lastR = computeImpact(P); update(); } // độ sâu nước theo ô chi tiết
   // 2) vệt sao băng từ góc trời xuống điểm rơi (góc rơi càng thấp, vệt càng dài và nghiêng)
   // camera vừa bay tới điểm rơi nên điểm rơi nằm ở tâm vùng nhìn (trừ phần bảng che).
   // Không dùng map.project(): hàm này bỏ qua độ cao địa hình nên lệch lên trên.
@@ -228,16 +257,20 @@ async function play() {
     requestAnimationFrame(step);
   });
   map.getSource(ZONE_SRC).setData(zonesGeo(r, true).geo);
-  toast(r.isAirburst ? 'Nổ trên không!' : 'Va chạm!', r.crater
+  const sea = r.water && !r.isAirburst;
+  toast(r.isAirburst ? 'Nổ trên không!' : 'Va chạm!', sea
+    ? `Nước bị khoét khoang ${fmt.dist(r.water.cavityDiameter)}, sóng cao ${fmt.dist(r.water.rimWaveAmplitude)} ở mép. ${r.crater ? `Đáy biển sâu ${fmt.dist(r.water.depth)} bị đào hố ${fmt.dist(r.crater.diameter)}${r.crater.diameter > 300 ? ' — đang lặn xuống xem…' : '.'}` : 'Nước hãm hết lực, đáy biển không có hố.'}`
+    : r.crater
     ? `Hố ${fmt.dist(r.crater.diameter)}, sâu ${fmt.dist(r.crater.depth)} — đang hạ cánh xuống xem…`
     : `Thiên thạch vỡ ở độ cao ${fmt.num((r.airburstAlt || 0) / 1000, 1)} km nên không tạo hố`, 'warn', 4500);
   // 6) sà xuống sát mép hố để thấy độ lõm
-  if (r.crater) {
+  if (r.crater && !(sea && r.crater.diameter <= 300)) { // hố đáy biển quá nhỏ thì đứng trên mặt nước xem khoang
     await wait(600);
     const down = settle(3500);
     // hố nhỏ: lùi xa hơn và bớt nghiêng để camera không chui sau vách hố
     const Dk = r.crater.diameter / 1000, small = Dk < 5;
-    holdAboveCraters();
+    elevAnim++; // huỷ lần trượt độ cao đang chạy; flyTo tự đưa độ cao về mặt đất trước va chạm
+    if (map.getCenterClampedToGround()) map.setCenterClampedToGround(false);
     map.flyTo({ elevation: groundAt(at.lat, at.lng), center: [at.lng, at.lat], zoom: Math.min(zoomFor(Dk * (small ? 4.5 : 2.4)), 15), pitch: small ? 50 : 65, bearing: map.getBearing() + 40, duration: 3500, padding: pad() });
     await down;
   }
@@ -297,10 +330,11 @@ function easeElevation(e) {
   // easeTo/flyTo không nội suy elevation khi chỉ đổi mỗi nó, nên tự trượt từng khung hình
   const from = map.getCenterElevation(), dur = Math.min(900, 300 + d * 0.5), t0 = performance.now(), id = ++elevAnim;
   return new Promise(res => {
-    const end = () => { if (id === elevAnim) { map.setCenterElevation(e); elevAnim++; } res(); };
+    const end = () => { if (id === elevAnim) { if (!map.isEasing()) map.setCenterElevation(e); elevAnim++; } res(); };
     const guard = setTimeout(end, dur + 300); // rAF bị bóp (tab ẩn) vẫn chốt đúng giá trị cuối
     const step = now => {
-      if (id !== elevAnim) { clearTimeout(guard); return res(); }
+      // bị thay bằng lần trượt khác, hoặc camera đang bay (setCenterElevation sẽ cắt ngang chuyến bay)
+      if (id !== elevAnim || map.isEasing()) { clearTimeout(guard); if (id === elevAnim) elevAnim++; return res(); }
       const t = Math.min(1, (now - t0) / dur);
       if (t >= 1) { clearTimeout(guard); return end(); }
       map.setCenterElevation(from + (e - from) * t * (2 - t));
