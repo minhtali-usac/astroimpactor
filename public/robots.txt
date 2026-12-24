@@ -1,0 +1,6 @@
+# IMPACTOR – Asteroid Impact Simulation · CLB Thiên văn USAC
+# Cho phép mọi công cụ tìm kiếm thu thập toàn bộ trang (kể cả JS, CSS, dữ liệu, mô hình 3D để Google dựng trang đúng).
+User-agent: *
+Allow: /
+
+Sitemap: https://astroimpactorlab.clbtvusac.com/sitemap.xml
