@@ -134,6 +134,12 @@ const visible = (page, sel) => page.$eval(sel, e => { const s = getComputedStyle
   await page.mouse.click(860, 360); await sleep(500);
   const ll1 = await ll();
   check('Destroyer: nhấp quả địa cầu đổi toạ độ', ll1 !== ll0, `${ll0} → ${ll1}`);
+  // tìm địa danh: gõ không dấu, Enter chọn gợi ý đầu tiên
+  await page.click('#iPlace'); await page.keyboard.type('da nang'); await sleep(150);
+  const sugg = await page.$$eval('#placeList .ps-item', l => l.length);
+  await page.keyboard.press('Enter'); await sleep(400);
+  const llP = await page.$eval('#iLat', e => e.value) + ',' + await page.$eval('#iLng', e => e.value);
+  check('Destroyer: tìm địa danh "da nang" nhắm đúng Đà Nẵng', sugg > 0 && llP === '16.050,108.200', `${sugg} gợi ý · ${llP}`);
   // đổi thông số
   await page.$eval('#iVel', e => { e.value = 40; e.dispatchEvent(new Event('input', { bubbles: true })); });
   await sleep(200);
