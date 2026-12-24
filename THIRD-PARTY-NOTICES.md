@@ -51,7 +51,8 @@ SOFTWARE.
 | Yếu tố quỹ đạo gần đúng của các hành tinh | E. M. Standish, *Keplerian Elements for Approximate Positions of the Major Planets*, JPL Solar System Dynamics |
 | Mô hình hậu quả va chạm | G. S. Collins, H. J. Melosh, R. A. Marcus (2005), *Meteoritics & Planetary Science* 40(6): 817–840 |
 | Hệ số khuếch đại động lượng β ≈ 3,6 | A. F. Cheng et al. (2023), *Nature* 616: 457–460 (DART) |
-| Dân số đô thị (`public/data/population.csv`, 11.286 điểm) | Kế thừa từ dự án gốc; nguồn gốc chưa được ghi lại · Carried over from the upstream project; original source not recorded |
+| Lưới dân số toàn cầu (`public/data/population.bin`, gộp về ô 1/8°) | WorldPop (www.worldpop.org — School of Geography and Environmental Science, University of Southampton) (2018). *Global High Resolution Population Denominators Project*, 2020, 30″, UN-adjusted. doi:10.5258/SOTON/WP00671 — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Mối quan hệ độ lớn – cấp Mercalli, độ dày và thời điểm tới của đất đá văng | Collins và cs. (2005), Bảng 2 và Eq. 41–53; C. F. Richter (1958), *Elementary Seismology* |
 
 ## Kết cấu ảnh và mô hình 3D · Textures and 3D models
 

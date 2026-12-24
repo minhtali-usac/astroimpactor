@@ -117,6 +117,7 @@
 
   <div class="modal" id="methodModal">
     <div class="modal-card">
+      <button type="button" class="btn icon-btn modal-x" data-close aria-label="Đóng">✕</button>
       <h3>Phương pháp tính</h3>
       <p>Mô phỏng theo chương trình <b>Earth Impact Effects</b> của Collins, Melosh &amp; Marcus (2005, <i>Meteoritics &amp; Planetary Science</i> 40:817).</p>
       <div class="section">
@@ -139,7 +140,15 @@
         <span class="formula">p(r) = (pₓ·rₓ / 4r₁)·(1 + 3(rₓ/r₁)^1,3),  r₁ = r / E_kt^⅓</span>
         <span class="formula">M = 0,67·log₁₀E − 5,87      T_lặp lại ≈ 109·E_Mt^0,78 năm</span>
       </div>
-      <p style="font-size:12.5px">Giới hạn: mô hình bỏ qua địa hình, thời tiết, hướng bay (trừ góc), và ước tính dân số dựa trên 11.286 khu đô thị (≈ 2,46 tỷ người) — không phải toàn bộ dân số thế giới. Kết quả mang tính giáo dục.</p>
+      <div class="section">
+        <div class="section-title">5. Tại một điểm cách r</div>
+        <span class="formula">M_hd = M − 0,0238·r (r &lt; 60 km);  M − 0,0048·r − 1,1644 (60–700 km);  M − 1,66·log₁₀Δ − 6,399 (Δ = r/R⊕, rad)</span>
+        <p>Độ lớn hiệu dụng M_hd quy ra cấp <b>Mercalli</b> (I–XII) theo Richter (1958). Sóng địa chấn tới sau r / 5 km/s, sóng xung kích sau r / 330 m/s.</p>
+        <span class="formula">Lớp đất đá t = D_tạm⁴ / (112·r³)      cỡ mảnh d = d_c·(D/2r)^2,65,  d_c = 2400·(D/2)^−1,62</span>
+        <p>Đất đá bay theo quỹ đạo đường đạn 45° trên Trái Đất cầu (Ahrens &amp; O'Keefe 1978). Với năng lượng &lt; 200 Mt, khí quyển chặn đất đá ngoài quả cầu lửa.</p>
+        <p><b>Sóng thần</b> là ước lượng cận trên: biên độ tại mép khoang nước ≈ D_khoang/14,1, giảm ~1/r, đi với tốc độ √(g·h). Bài báo gốc cố ý không tính sóng thần vì sóng do va chạm có bước sóng ngắn và thường vỡ trên thềm lục địa (hiệu ứng Van Dorn).</p>
+      </div>
+      <p style="font-size:12.5px">Giới hạn: mô hình bỏ qua địa hình, thời tiết, hướng bay (trừ góc), dân số lấy từ lưới WorldPop 2020 (gộp về ô ~14 km, tính theo phần diện tích nằm trong mỗi vòng) nên không phân biệt được từng khu phố. Kết quả mang tính giáo dục.</p>
       <div class="modal-actions"><button class="btn btn-primary" data-close>Đã hiểu</button></div>
     </div>
   </div>

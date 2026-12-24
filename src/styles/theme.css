@@ -275,3 +275,45 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 
 /* Nút hành động chính luôn nằm ở chân bảng — không phải cuộn mới thấy */
 .panel-foot { padding: 10px; border-top: 1px solid var(--line); background: var(--panel-solid); display: flex; flex-direction: column; gap: 8px; }
 .panel.collapsed .panel-foot { display: flex; }
+
+/* ---- Học qua chơi: thuật ngữ, hành trình, dự đoán (src/lib/learn.js) ---- */
+.hb-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center; font: 700 11px var(--mono); background: var(--brand); color: #1a0d00; }
+.tooltip em { display: block; margin-top: 5px; font-style: normal; font-size: 11.5px; color: var(--muted); }
+[data-term] { text-decoration: underline dotted rgba(255, 138, 43, .7); text-underline-offset: 3px; cursor: help; }
+.gl-tools { position: sticky; top: -14px; z-index: 1; padding: 6px 0 10px; background: var(--surface); }
+.gl-tools input { width: 100%; height: 38px; padding: 0 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line-strong); color: var(--text); font: inherit; font-size: 14px; }
+.gl-cats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.gl-cats .chip, .pd-opts .chip { padding: 5px 11px; border-radius: 999px; font-size: 12.5px; border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--muted); cursor: pointer; }
+.gl-cats .chip.on, .pd-opts .chip.on { color: #ffd6b0; border-color: var(--brand); background: rgba(255, 138, 43, .14); }
+.gl-item { padding: 10px 0; border-bottom: 1px solid var(--line); scroll-margin: 90px; transition: background .4s; }
+.gl-item.flash { background: rgba(255, 138, 43, .12); }
+.gl-term { font: 600 15px var(--f-display); color: var(--text); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gl-cat { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.gl-item p { margin: 3px 0 0; font-size: 13.5px; }
+.gl-ex { color: var(--muted) !important; font-size: 12.5px !important; }
+.jr-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+.jr-sum > div { padding: 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+.jr-sum b { display: block; font: 700 24px var(--mono); color: var(--brand-hi, #ffb35c); }
+.jr-sum span { font-size: 12.5px; color: var(--muted); }
+.jr-m { border: 1px solid var(--line); border-radius: 10px; margin: 6px 0; background: var(--surface-2); }
+.jr-m.here { border-color: rgba(255, 138, 43, .35); }
+.jr-m.ok { background: linear-gradient(135deg, rgba(255, 196, 61, .10), rgba(255, 138, 43, .04)); }
+.jr-m summary { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; cursor: pointer; list-style: none; }
+.jr-m summary::-webkit-details-marker { display: none; }
+.jr-m summary small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.jr-ic { font-size: 17px; line-height: 1.2; width: 20px; text-align: center; color: var(--muted); }
+.jr-m p { margin: 0; padding: 0 12px 10px 42px; font-size: 13px; }
+/* Dự đoán trước khi thả (Destroyer) */
+.pd-q { margin: 10px 0 4px; font-weight: 600; font-size: 14px; }
+.pd-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.pd-res { margin-top: 10px; padding: 12px; border-radius: 12px; border: 1px solid rgba(255, 196, 61, .35); background: linear-gradient(135deg, rgba(255, 196, 61, .10), rgba(255, 138, 43, .04)); font-size: 12.5px; }
+.pd-res .stars { font-size: 16px; letter-spacing: 2px; }
+.pd-res p { margin: 4px 0 0; color: var(--text); line-height: 1.5; }
+/* Đa ngôn ngữ: ẩn trang tới khi bản dịch sẵn sàng (tối đa 2,5 s) */
+html.i18n-pending body { visibility: hidden; }
+.lang-btn { font: 700 12.5px var(--mono); letter-spacing: .04em; }
+/* Nút ✕ cho hộp thoại không có thanh tiêu đề và cho thông báo */
+.modal-x { position: sticky; top: 0; float: right; z-index: 2; margin: -6px -6px 6px 10px; background: var(--surface-2); }
+.toast-x { flex: none; align-self: flex-start; width: 26px; height: 26px; margin: -2px -6px 0 auto; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer; }
+.toast-x:hover { background: var(--line-3); color: var(--text); }
+.toast-x:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }

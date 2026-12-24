@@ -1,4 +1,6 @@
 // Dữ liệu NASA/JPL tải sẵn lúc build (scripts/fetch-jpl.mjs → public/data/jpl.json)
+import { isEn } from './i18n.js';
+const LOCALE = isEn ? 'en-US' : 'vi-VN';
 let cache = null;
 export function loadJpl() {
   cache ??= fetch('./data/jpl.json').then(r => (r.ok ? r.json() : null)).catch(() => null);
@@ -13,11 +15,11 @@ export const vAtmFromInf = vInf => Math.sqrt(vInf ** 2 + 11.19 ** 2);
 export function oddsText(ip) {
   if (!ip) return '—';
   const n = 1 / ip;
-  return n < 1e4 ? `1/${Math.round(n).toLocaleString('vi-VN')}` : `1/${(n / 1e6 >= 1 ? `${(n / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} triệu` : Math.round(n).toLocaleString('vi-VN'))}`;
+  return n < 1e4 ? `1/${Math.round(n).toLocaleString(LOCALE)}` : `1/${(n / 1e6 >= 1 ? `${(n / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} triệu` : Math.round(n).toLocaleString(LOCALE))}`;
 }
 
 /** Ngày cập nhật dạng dd/mm/yyyy */
-export const fetchedText = j => (j?.fetched ? new Date(j.fetched).toLocaleDateString('vi-VN') : '');
+export const fetchedText = j => (j?.fetched ? new Date(j.fetched).toLocaleDateString(LOCALE) : '');
 
 /** Năm sớm nhất trong khoảng "2178-2290" */
 export const firstYear = range => Number(String(range).split('-')[0]) || null;

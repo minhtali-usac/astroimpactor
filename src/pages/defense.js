@@ -25,6 +25,8 @@ import { COMPOSITIONS } from '../lib/places.js';
 import { createEarthGlobe, isLand, landReady } from '../lib/globe.js';
 import * as fmt from '../lib/format.js';
 import { initBuddy } from '../mascot/buddy.js';
+import { report, onMissionDone } from '../lib/learn.js';
+import { tr } from '../lib/i18n.js';
 import { mountTopbar, initTooltips, initRanges, paintRange, initCollapsibles, initModals, openModal, closeModal, toast, loader as makeLoader } from '../lib/ui.js';
 
 mountTopbar('defense', '', {
@@ -397,13 +399,14 @@ function updateLaser(dt, dtGame) {
 //  Mặt phẳng B (canvas 2D)
 // ---------------------------------------------------------------------------
 const cv = $('bplane'), ctx = cv.getContext('2d');
+addEventListener('i18n:ready', () => drawBPlane());
 function drawBPlane() {
   const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2;
   ctx.clearRect(0, 0, W, H);
   const g = game;
   if (!g.s) {
     ctx.fillStyle = 'rgba(143,156,186,0.8)'; ctx.font = '26px "Be Vietnam Pro", sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('Bắt đầu nhiệm vụ để xem', cx, cy - 10); ctx.fillText('điểm xuyên mặt phẳng B', cx, cy + 26);
+    ctx.fillText(tr('Bắt đầu nhiệm vụ để xem'), cx, cy - 10); ctx.fillText(tr('điểm xuyên mặt phẳng B'), cx, cy + 26);
     return;
   }
   const span = Math.max(g.bSafe * 1.7, g.bDisp.length() * 1.25);
@@ -416,7 +419,7 @@ function drawBPlane() {
     ctx.beginPath(); ctx.moveTo(0, cy + x * k); ctx.lineTo(W, cy + x * k); ctx.stroke();
   }
   ctx.fillStyle = 'rgba(143,156,186,0.7)'; ctx.font = '20px "JetBrains Mono", monospace'; ctx.textAlign = 'left';
-  ctx.fillText(`lưới: ${fmt.num(stepKm)} km`, 14, H - 16);
+  ctx.fillText(tr(`lưới: ${fmt.num(stepKm)} km`), 14, H - 16);
   ctx.fillText('ξ →', W - 64, cy - 8); ctx.fillText('ζ ↑', cx + 8, 26);
   // vùng bắt giữ an toàn
   ctx.setLineDash([10, 8]); ctx.strokeStyle = '#ff4d6d'; ctx.lineWidth = 2.5;
@@ -512,6 +515,7 @@ function finish() {
   } else {
     sfx.win();
     setTimeout(() => endModal(true, {}), 2500);
+    setTimeout(() => report('defense', 'win', { level: $('difficulty').querySelector('button.on')?.dataset.v }), 3200);
     setTimeout(() => dog?.celebrate('Gâu gâu! Trái Đất an toàn rồi!', innerWidth / 2, innerHeight / 2), 600);
   }
 }
@@ -546,6 +550,7 @@ function endModal(win, { fx, ll, angle, url }) {
     </div>
     <div class="note" style="margin-top:12px">Gợi ý: phóng tàu va chạm <b>càng sớm càng tốt</b> — cùng một Δv, tác dụng khi còn 1 năm hiệu quả gấp ~${fmt.num(bPlaneShiftKm(1, 365 * DAY) / bPlaneShiftKm(1, 30 * DAY), 0)} lần so với khi còn 1 tháng.</div>
     <div class="modal-actions"><a class="btn" href="${url}">☄️ Xem chi tiết hậu quả</a><button class="btn" data-close id="mSetup">Đổi thiết lập</button><button class="btn btn-primary" id="mAgain">Thử lại</button></div>`;
+  $('endCard').insertAdjacentHTML('afterbegin', '<button type="button" class="btn icon-btn modal-x" data-close aria-label="Đóng">✕</button>');
   openModal('endModal');
   $('mAgain').addEventListener('click', () => { closeModal('endModal'); resetScene(); newGame(); });
   $('mSetup').addEventListener('click', () => { resetScene(); toSetup(); });
@@ -705,6 +710,7 @@ addEventListener('keyup', e => { if (e.code === 'Space') setFiring(false); });
   sat.add(satGlow);
   if (rocketG.status === 'fulfilled') rocketPrefab = fitModel(rocketG.value.scene, R * 0.4, true);
   load.done();
+  onMissionDone(m => toast(`🏅 Hoàn thành: ${m.title}`, m.why, 'ok', 9000));
   dog = initBuddy('defense', { explain: () => {
     const g = game;
     if (g.phase !== 'run' && g.phase !== 'ending') return 'Chọn độ khó rồi bấm “Bắt đầu nhiệm vụ”.';

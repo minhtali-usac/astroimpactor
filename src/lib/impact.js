@@ -207,7 +207,23 @@ export function computeImpact({ diameter, density, velocity, angle, target = 'se
   });
 
   // --- Động đất (Eq. 40) ---------------------------------------------------
-  const seismicMagnitude = isAirburst ? null : 0.67 * Math.log10(energy) - 5.87;
+  // Va chạm xuống biển: động đất và đất đá văng ra dùng động năng khi chạm đáy biển (Collins 2005, tr. 832)
+  const seismicEnergy = water ? 0.5 * mass * water.seafloorVelocity ** 2 : energy;
+  const seismicMagnitude = isAirburst || !crater ? null : 0.67 * Math.log10(seismicEnergy) - 5.87;
+
+  // --- Đất đá văng ra (Eq. 47–53) ------------------------------------------
+  const ejectaReach = energyMt >= 200 ? Infinity : (hasFireball ? fireballRadius : 0); // E < 200 Mt: khí quyển chặn ngoài quả cầu lửa
+  const ejecta = crater ? {
+    /** độ dày lớp đất đá (m) tại khoảng cách r (m) tính từ tâm hố; 0 trong lòng hố hoặc ngoài tầm văng */
+    thicknessAt: r => (r <= crater.diameter / 2 || r > ejectaReach ? 0 : crater.transientDiameter ** 4 / (112 * r ** 3)),
+    /** cỡ mảnh trung bình (m), chỉ tính khi r ≥ 2 bán kính hố (Eq. 53, D và r tính bằng km) */
+    fragmentAt: r => {
+      if (r < crater.diameter || r > ejectaReach) return null;
+      const Dkm = crater.diameter / 1000;
+      return 2400 * (Dkm / 2) ** -1.62 * (Dkm / (2 * r / 1000)) ** 2.65;
+    },
+    arrivalAt: r => (r > ejectaReach ? null : ejectaArrival(r)),
+  } : null;
 
   return {
     input: { diameter: L0, density: rhoI, velocity: v0 / 1000, angle: theta * 180 / Math.PI, target, waterDepth },
@@ -217,10 +233,74 @@ export function computeImpact({ diameter, density, velocity, angle, target = 'se
     crater, water,
     fireballRadius: hasFireball ? fireballRadius : 0,
     thermal, blast, seismicMagnitude,
-    overpressureAt, thermalAt,
+    overpressureAt, thermalAt, ejecta, seismicEnergy,
+    /** Mọi hậu quả cảm nhận được tại khoảng cách r (m) từ điểm va chạm — như ô "khoảng cách" của EIEP. */
+    effectsAt(r) {
+      const op = overpressureAt(r);
+      const Meff = seismicMagnitude == null ? null : effectiveMagnitude(seismicMagnitude, r);
+      return {
+        r,
+        thermal: hasFireball ? thermalAt(r) : 0,                         // J/m²
+        thermalLevel: thermal.find(t => r <= t.radius) ?? null,
+        fireballVisible: hasFireball && r <= fireballRadius,
+        overpressure: op, wind: windFromPressure(op),                    // Pa, m/s
+        blastLevel: blast.find(b => r <= b.radius) ?? null,
+        blastArrival: Math.hypot(r, burstHeight) / SOUND_SPEED,          // Eq. 64 (s)
+        seismicMagnitude: Meff,
+        mercalli: Meff == null ? null : mercalliFromMagnitude(Meff),
+        seismicArrival: Meff == null ? null : r / SURFACE_WAVE_SPEED,    // Eq. 42 (s)
+        ejectaThickness: ejecta ? ejecta.thicknessAt(r) : 0,
+        ejectaFragment: ejecta ? ejecta.fragmentAt(r) : null,
+        ejectaArrival: ejecta && ejecta.thicknessAt(r) > 0 ? ejecta.arrivalAt(r) : null,
+        tsunami: water ? water.waveAt(r) : 0,
+        tsunamiArrival: water ? r / Math.sqrt(g * water.depth) : null,   // sóng dài: c = √(g·h)
+      };
+    },
     /** bán kính lớn nhất bị ảnh hưởng (m) — dùng để chọn mức phóng camera */
     maxRadius: Math.max(...blast.map(b => b.radius), ...thermal.map(t => t.radius), crater?.diameter ?? 0),
   };
+}
+
+export const SOUND_SPEED = 330;          // c₀ (m/s), Eq. 64
+export const SURFACE_WAVE_SPEED = 5_000; // sóng mặt trong đá vỏ trên (m/s), Eq. 42
+
+/** Độ lớn động đất hiệu dụng tại khoảng cách r (m) — Eq. 41a–c; Δ là góc tâm (radian). */
+export function effectiveMagnitude(M, r) {
+  const rkm = r / 1000;
+  if (rkm < 60) return M - 0.0238 * rkm;
+  if (rkm < 700) return M - 0.0048 * rkm - 1.1644;
+  return M - 1.66 * Math.log10(r / R_EARTH) - 6.399;
+}
+
+/** Thang cường độ Mercalli cải tiến theo độ lớn hiệu dụng (Collins 2005, Bảng 2 theo Richter 1958). */
+export const MERCALLI = [
+  { min: -Infinity, roman: '—', text: 'Không cảm nhận được.' },
+  { min: 1, roman: 'I', text: 'Chỉ rất ít người cảm thấy, trong điều kiện đặc biệt thuận lợi.' },
+  { min: 2, roman: 'I–II', text: 'Vài người đang nằm nghỉ cảm thấy, nhất là ở tầng cao.' },
+  { min: 3, roman: 'III–IV', text: 'Trong nhà cảm thấy rõ; bát đĩa, cửa sổ rung lạch cạch như xe tải chạy qua.' },
+  { min: 4, roman: 'IV–V', text: 'Hầu như ai cũng cảm thấy; vài bát đĩa, cửa kính vỡ, đồ đạc kém vững bị đổ.' },
+  { min: 5, roman: 'VI–VII', text: 'Mọi người hoảng sợ; đồ nặng dịch chuyển; nhà xây kém hư hại đáng kể.' },
+  { min: 6, roman: 'VII–VIII', text: 'Nhà thường bị hư hại đáng kể, nhà kém đổ một phần; ống khói, tường đổ.' },
+  { min: 7, roman: 'IX–X', text: 'Hoảng loạn; công trình vững chắc bị hư hại lớn, nhiều nhà xây đổ sập; mặt đất nứt.' },
+  { min: 8, roman: 'X–XI', text: 'Hầu hết nhà xây và khung bị phá huỷ; cầu sập, đường ray cong, đường ống ngầm hỏng hoàn toàn.' },
+  { min: 9, roman: 'XII', text: 'Phá huỷ gần như hoàn toàn; khối đá lớn dịch chuyển, đồ vật bị hất lên không.' },
+];
+export const mercalliFromMagnitude = M => MERCALLI.filter(l => M >= l.min).at(-1);
+
+/**
+ * Thời gian bay của đất đá văng ra tới khoảng cách r (m) trên Trái Đất hình cầu, góc phóng 45°
+ * (Eq. 49–52, theo Ahrens & O'Keefe 1978). Trả về null khi v²/(gR) > 1 (xa hơn ~10.000 km).
+ */
+export function ejectaArrival(r) {
+  const g = G_EARTH, R = R_EARTH, D = r / R;
+  const tq = Math.tan(D / 2);
+  const ve2 = (2 * g * R * tq) / (1 + tq);                            // Eq. 52
+  const k = ve2 / (g * R);
+  if (k > 1) return null;
+  const e = -Math.sqrt(0.5 * ((k - 1) ** 2 + 1));                     // Eq. 50, e âm khi v²/(gR) ≤ 1
+  const a = ve2 / (2 * g * (1 - e * e));                              // Eq. 51
+  return ((2 * a ** 1.5) / Math.sqrt(g * R * R)) *                    // Eq. 49
+    (2 * Math.atan(Math.sqrt((1 - e) / (1 + e)) * Math.tan(D / 4)) - (e * Math.sqrt(1 - e * e) * Math.sin(D / 2)) / (1 + e * Math.cos(D / 2)));
 }
 
 /** So sánh năng lượng với các sự kiện quen thuộc để dễ hình dung. */

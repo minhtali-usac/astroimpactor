@@ -18,12 +18,14 @@ import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 import {
-  AU_KM, DEG, TWO_PI, GM_SUN, mjdToDate, dateToMJD, meanMotionRadPerDay, solveKepler,
+  AU_KM, DEG, TWO_PI, GM_SUN, mjdToDate, dateToMJD, meanMotionRadPerDay, solveKepler, solveKeplerReduced,
   perifocalBasis, positionFromE, orbitPoints, planetElementsAt, planetPosition,
   NEO_CLASSES, classifyNEO, albedoFromSlope, diameterFromH, periodYears,
 } from '../lib/orbit.js';
 import * as fmt from '../lib/format.js';
 import { initBuddy } from '../mascot/buddy.js';
+import { report, onMissionDone } from '../lib/learn.js';
+import { isEn } from '../lib/i18n.js';
 import { adaptiveQuality } from '../lib/perf.js';
 import { loadJpl, fetchedText } from '../lib/jpl.js';
 import { mountTopbar, initModals, initTooltips, initRanges, paintRange, initCollapsibles, loader as makeLoader, fetchWithProgress, toast } from '../lib/ui.js';
@@ -265,7 +267,10 @@ for (const def of PLANETS) {
   const r = visRadius(def.R);
   const group = new THREE.Group();           // vị trí nhật tâm
   const tiltGroup = new THREE.Group();       // nghiêng trục quay so với pháp tuyến hoàng đạo
-  tiltGroup.rotation.z = -def.tilt * DEG;
+  // Trái Đất: cực Bắc nghiêng về kinh độ hoàng đạo 90° (hướng −Z trong three.js) ⇒ quay quanh X;
+  // nhờ vậy trục X cục bộ trùng điểm xuân phân và góc tự quay chính là giờ sao Greenwich.
+  if (def.earth) tiltGroup.rotation.x = -def.tilt * DEG;
+  else tiltGroup.rotation.z = -def.tilt * DEG;
   group.add(tiltGroup);
   const scaleGroup = new THREE.Group();      // nhận hệ số phóng đại người dùng chọn
   tiltGroup.add(scaleGroup);
@@ -429,7 +434,7 @@ async function loadNEO() {
   load.set(0.92, 'Tính toán quỹ đạo…');
   const F = riskJson.fields.length, base = riskJson.epochBase;
   const raw = new Float32Array(bin);
-  const names = namesTxt.split('\n');
+  const names = fmt.splitLines(namesTxt);
   const N = names.length;
   Object.assign(NEO, {
     N, names, risk: riskJson.risk,
@@ -476,16 +481,10 @@ function updateNEO(mjd, force = false) {
     let M = M0[k] + n[k] * (mjd - epoch[k]);
     M -= TWO_PI * Math.round(M / TWO_PI);           // về [−π, π]
     let E = Eprev[k];
-    if (E !== E) E = ek < 0.8 ? M + ek * Math.sin(M) : (M >= 0 ? Math.PI : -Math.PI);
-    else if (E - M > Math.PI) E -= TWO_PI; else if (M - E > Math.PI) E += TWO_PI;
-    let sE = 0, cE = 1;
-    for (let it = 0; it < 8; it++) {
-      sE = Math.sin(E); cE = Math.cos(E);
-      const d = (E - ek * sE - M) / (1 - ek * cE);
-      E -= d;
-      if (d < 1e-7 && d > -1e-7) break; // 1e-7 rad ≈ 15 km tại 1 AU — dư cho hiển thị
-    }
-    sE = Math.sin(E); cE = Math.cos(E);
+    if (E - M > Math.PI) E -= TWO_PI; else if (M - E > Math.PI) E += TWO_PI; // NaN đi thẳng qua
+    // 1e-9 rad ≈ 0,15 km tại 1 AU — dư cho hiển thị; khởi động ấm thường chỉ cần 1–2 vòng
+    E = solveKeplerReduced(M, ek, E, 1e-9);
+    const sE = Math.sin(E), cE = Math.cos(E);
     Eprev[k] = E;
     const xp = a[k] * (cE - ek) * AU, yp = b[k] * sE * AU, o = k * 6, p = k * 3;
     pos[p] = xp * basis[o] + yp * basis[o + 3];
@@ -636,6 +635,7 @@ function select(sel, { fly: doFly = true } = {}) {
     document.getElementById('detailPanel').classList.add('hidden');
     return;
   }
+  if (sel.kind === 'neo') report('solar', 'select', { name: NEO.names[sel.k], cls: NEO.cls[sel.k] });
   if (sel.kind === 'neo') {
     const k = sel.k, basis = NEO.basis.subarray(k * 6, k * 6 + 6);
     const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(orbitPoints(NEO.a[k], NEO.e[k], basis, 360, AU), 3));
@@ -951,13 +951,14 @@ async function renderApproaches() {
   const box = document.getElementById('approaches');
   box.innerHTML = list.map((a, i) => `
     <button class="approach${a.k === undefined ? ' off' : ''}" data-i="${i}" ${a.k === undefined ? 'title="Chưa có trong dữ liệu quỹ đạo ESA đang dùng"' : ''}>
-      <span class="ap-date">${a.t.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}</span>
+      <span class="ap-date">${a.t.toLocaleDateString(isEn ? 'en-GB' : 'vi-VN', { day: '2-digit', month: '2-digit' })}</span>
       <span class="ap-name">${a.des}<small>~${size(a)} · ${fmt.num(a.vRel, 1)} km/s</small></span>
       <span class="ap-dist ${a.ld < 1 ? 'near' : ''}">${fmt.num(a.ld, a.ld < 10 ? 1 : 0)} LD</span>
     </button>`).join('');
   box.addEventListener('click', e => {
     const b = e.target.closest('.approach'); if (!b) return;
     const a = list[+b.dataset.i];
+    report('solar', 'approach', a);
     time.mjd = dateToMJD(a.t); time.playing = false; syncTimeUI();
     if (a.k === undefined) { toast(a.des, `Tiếp cận ${a.date} UTC ở ${fmt.num(a.distKm)} km — vật thể quá mới, chưa có trong dữ liệu quỹ đạo.`, 'info', 5000); return; }
     if (!NEO.visible[a.k]) { NEO.visible[a.k] = 1; neoPoints.geometry.attributes.aVisible.needsUpdate = true; }
@@ -969,7 +970,7 @@ async function renderApproaches() {
     const badge = document.getElementById('scoutBadge');
     badge.innerHTML = `🆕 <b>${j.scout.length}</b> vật thể mới phát hiện, chưa xác nhận${pha ? ` · <b>${pha}</b> có thể nguy hiểm` : ''}`;
     badge.dataset.tipTitle = 'NASA/JPL Scout';
-    badge.dataset.tip = `Ứng viên NEO mới được kính thiên văn ghi nhận vài giờ/ngày qua, đang chờ quan sát thêm. Ví dụ: ${j.scout.slice(0, 4).map(o => `${o.name} (H ${o.h ?? '?'}, ${o.nObs} lần quan sát)`).join(', ')}.`;
+    badge.dataset.tip = `Ứng viên NEO mới được kính thiên văn ghi nhận vài giờ/ngày qua, đang chờ quan sát thêm. Ví dụ: ${j.scout.slice(0, 4).map(o => `${o.name} (H ${o.h ?? '?'}, ${o.nObs} lần quan sát)`).join(' · ')}.`;
     badge.classList.remove('hidden');
   }
   document.getElementById('approachSection').classList.remove('hidden');
@@ -1062,7 +1063,7 @@ rateEl.addEventListener('input', () => { time.rateIdx = +rateEl.value; time.play
 playEl.addEventListener('click', () => { time.playing = !time.playing; syncTimeUI(); });
 document.getElementById('tSlower').addEventListener('click', () => { time.rateIdx = Math.max(0, time.rateIdx - 1); time.playing = true; syncTimeUI(); });
 document.getElementById('tFaster').addEventListener('click', () => { time.rateIdx = Math.min(RATES.length - 1, time.rateIdx + 1); time.playing = true; syncTimeUI(); });
-document.getElementById('tNow').addEventListener('click', () => { time.mjd = dateToMJD(new Date()); time.rateIdx = 5; time.playing = true; syncTimeUI(); });
+document.getElementById('tNow').addEventListener('click', () => { time.mjd = dateToMJD(new Date()); time.rateIdx = 5; time.playing = true; syncTimeUI(); report('solar', 'realtime'); });
 function goHome() {
   select(null);
   fly = { t0: performance.now(), dur: 1400, fromPos: camera.position.clone(), fromTarget: controls.target.clone(), home: true };
@@ -1087,15 +1088,34 @@ const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const tmpV = new THREE.Vector3();
 let lastDateText = '', lastNEOmjd = NaN, pickTimer = 0;
 
+/** Giờ sao trung bình Greenwich (rad) tại MJD (UTC), công thức IAU 1982 rút gọn. */
+const gmstRad = mjd => (((280.46061837 + 360.98564736629 * (mjd - 51544.5)) % 360) + 360) % 360 * DEG;
+/** Kinh độ hoàng đạo của Mặt Trăng (rad), chuỗi rút gọn theo Meeus (sai số ~0,3°). */
+function moonEclipticLongitude(mjd) {
+  const d = mjd - 51544.5;
+  const L = 218.316 + 13.176396 * d, Mm = (134.963 + 13.064993 * d) * DEG;
+  const D = (297.850 + 12.190749 * d) * DEG, Ms = (357.529 + 0.98560028 * d) * DEG;
+  return (L + 6.289 * Math.sin(Mm) - 1.274 * Math.sin(Mm - 2 * D) + 0.658 * Math.sin(2 * D) - 0.186 * Math.sin(Ms)) * DEG;
+}
+
 function updatePlanets(dt, rate) {
   for (const p of PLANETS) {
     planetPosition(p.key, time.mjd, tmp3);
     p.group.position.set(tmp3[0] * AU, tmp3[1] * AU, tmp3[2] * AU);
     // tự quay: tốc độ thật × tốc độ mô phỏng, giới hạn để không bị "nhấp nháy" khi tua nhanh
-    const omega = THREE.MathUtils.clamp((TWO_PI * 24 / p.rotH) * rate, -2.5, 2.5);
-    p.mesh.rotation.y += omega * dt;
-    if (p.clouds) p.clouds.rotation.y += omega * dt * 1.08;
+    if (p.earth) {
+      // Góc quay tuyệt đối theo giờ sao Greenwich ⇒ ngày/đêm đúng giờ thật ở mọi tốc độ tua
+      p.mesh.rotation.y = gmstRad(time.mjd);
+      // mây trôi chậm so với mặt đất (chỉ để sinh động), không quay theo tốc độ tua
+      p.cloudDrift = (p.cloudDrift ?? 0) + dt * 0.004;
+      p.clouds.rotation.y = p.mesh.rotation.y + p.cloudDrift;
+    } else {
+      const omega = THREE.MathUtils.clamp((TWO_PI * 24 / p.rotH) * rate, -2.5, 2.5);
+      p.mesh.rotation.y += omega * dt;
+      if (p.clouds) p.clouds.rotation.y += omega * dt * 1.08;
+    }
     for (const m of p.moonsList) {
+      if (m.name === 'Mặt Trăng' || m.real) { m.pivot.rotation.y = moonEclipticLongitude(time.mjd); continue; }
       m.angle += THREE.MathUtils.clamp((TWO_PI / m.periodD) * rate, -1.8, 1.8) * dt;
       m.pivot.rotation.y = m.angle;
     }
@@ -1111,7 +1131,8 @@ function frame() {
   updatePlanets(dt, rate);
   if (NEO.N && (time.mjd !== lastNEOmjd || neoForce)) { updateNEO(time.mjd, neoForce); neoForce = false; lastNEOmjd = time.mjd; }
 
-  const dText = fmt.dateVN(mjdToDate(time.mjd), Math.abs(rate) < 1);
+  // tua chậm (< 1 ngày/giây): hiện cả giờ theo múi giờ máy để đối chiếu ngày/đêm trên Trái Đất
+  const dText = Math.abs(rate) < 1 || !time.playing ? fmt.dateLocal(mjdToDate(time.mjd)) : fmt.dateVN(mjdToDate(time.mjd));
   if (dText !== lastDateText) { document.getElementById('simDate').textContent = dText; lastDateText = dText; }
 
   // Camera: bay tới & bám theo
@@ -1176,6 +1197,7 @@ adaptiveQuality(renderer, { onChange: r => { neoMaterial.uniforms.uPixel.value =
     load.set(1, 'Sẵn sàng');
     load.done();
     dog = initBuddy('solar', { explain: dogExplain });
+    onMissionDone(m => { toast(`🏅 Hoàn thành: ${m.title}`, m.why, 'ok', 9000); dog?.celebrate(`Nhiệm vụ "${m.title}" xong rồi! Mở 🏅 Hành trình để xem vì sao nhé.`); });
     // Hỗ trợ liên kết sâu: ?neo=99942
     const q = new URLSearchParams(location.search).get('neo');
     if (q) { const k = NEO.names.indexOf(q); if (k >= 0) select({ kind: 'neo', k }); }
