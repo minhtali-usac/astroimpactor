@@ -42,6 +42,17 @@
     </div>
     <div class="panel-body">
       <div class="section">
+        <div class="field place-search" style="margin-bottom:0" id="placeSearch">
+          <div class="field-label"><label for="iPlace">🎯 Tìm địa danh</label> <span class="info" data-tip-title="Tìm địa danh" data-tip="Gõ tên thành phố, quốc gia, danh thắng, biển hoặc toạ độ (vd. 21.03, 105.85) — có dấu hay không dấu đều được. Không thấy trong danh sách thì nhấn Enter để tìm trên OpenStreetMap."></span></div>
+          <div class="ps-box">
+            <input id="iPlace" type="search" placeholder="Hà Nội, Paris, Everest, 21.03 105.85…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="placeList" aria-autocomplete="list" />
+            <button type="button" class="btn ps-dice" id="placeRandom" title="Chọn một thành phố ngẫu nhiên" aria-label="Chọn một thành phố ngẫu nhiên">🎲</button>
+          </div>
+          <ul id="placeList" class="ps-list hidden" role="listbox" aria-label="Kết quả tìm địa danh"></ul>
+        </div>
+      </div>
+
+      <div class="section">
         <div class="section-title">Sự kiện lịch sử</div>
         <div class="chips" id="events"></div>
       </div>

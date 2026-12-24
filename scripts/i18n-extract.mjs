@@ -12,7 +12,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const VI = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ]/;
 const ATTRS = /\b(?:title|data-tip|data-tip-title|placeholder|aria-label|alt)="([^"]*)"/g;
 // Tệp không hiển thị cho người dùng (chú thích dev, bảng gỡ lỗi)
-const SKIP = new Set(['src/lib/debug.js', 'src/i18n/en.js']);
+const SKIP = new Set(['src/lib/debug.js', 'src/i18n/en.js', 'src/lib/gazetteer.js']); // gazetteer: tên địa danh đã có sẵn bản tiếng Anh
 
 /** Chuẩn hoá khoảng trắng như cách trình duyệt hiển thị nút chữ. */
 export const norm = s => s.replace(/\s+/g, ' ').trim();

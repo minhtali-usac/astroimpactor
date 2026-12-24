@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { computeImpact, energyComparison, TARGETS, effectiveMagnitude } from '../lib/impact.js';
 import { geodesicRing, destination, haversineKm, normLng } from '../lib/geo.js';
 import { HISTORIC_EVENTS, EVENT_GROUPS, COMPOSITIONS, CITIES } from '../lib/places.js';
+import { mountPlaceSearch } from '../lib/placesearch.js';
 import { createEarthGlobe, isLand, landReady, MAX_SCARS } from '../lib/globe.js';
 import * as fmt from '../lib/format.js';
 import { initBuddy } from '../mascot/buddy.js';
@@ -22,6 +23,7 @@ mountTopbar('impact', `<a class="hbtn" id="advBtn" href="./advanced.html" title=
   question: 'Điều gì quyết định sức tàn phá?',
   tour: [
   { title: 'Chào mừng tới Destroyer', text: 'Ở đây bạn tự tạo một vụ va chạm rồi xem hậu quả, tính theo mô hình khoa học của Collins, Melosh và Marcus (2005).' },
+  { sel: '#placeSearch', title: 'Tìm địa danh để nhắm', text: 'Gõ tên một thành phố, quốc gia, danh thắng hay toạ độ (có dấu hoặc không) rồi chọn — điểm rơi nhảy tới đó ngay. Nút 🎲 chọn ngẫu nhiên một thành phố.' },
   { sel: '#events', up: '.section', title: 'Bắt đầu từ sự kiện có thật', text: 'Chọn Chelyabinsk, Tunguska hay Chicxulub để tái hiện. Mỗi sự kiện đã điền sẵn kích thước, vận tốc, vị trí.' },
   { sel: '#iDiameter', up: '.section', title: 'Tự chỉnh thiên thạch', text: 'Đổi đường kính, thành phần (khối lượng riêng), vận tốc và góc rơi. Thử chỉ đổi một thông số mỗi lần để thấy nó quan trọng thế nào.' },
   { sel: '#iLat', up: '.section', title: 'Chọn nơi rơi', text: 'Nhấp lên quả địa cầu hoặc nhập toạ độ. Đất liền hay biển được nhận diện tự động; rơi xuống biển có thêm sóng thần.' },
@@ -38,7 +40,7 @@ mountTopbar('impact', `<a class="hbtn" id="advBtn" href="./advanced.html" title=
   help: `<ul class="about-list">
   <li><span>①</span><div><b>Chọn một sự kiện lịch sử</b> (Chelyabinsk, Tunguska, Chicxulub…) để tái hiện, hoặc tự nhập thông số.</div></li>
   <li><span>②</span><div><b>Thiên thạch:</b> đường kính, thành phần (khối lượng riêng), vận tốc vào khí quyển và góc so với mặt đất.</div></li>
-  <li><span>③</span><div><b>Vị trí:</b> nhấp lên quả địa cầu; bề mặt (đất liền/đại dương) được nhận diện tự động.</div></li>
+  <li><span>③</span><div><b>Vị trí:</b> nhấp lên quả địa cầu hoặc gõ tên nơi muốn nhắm vào ô 🎯 Tìm địa danh; bề mặt (đất liền/đại dương) được nhận diện tự động.</div></li>
   <li><span>☄</span><div><b>Thả thiên thạch</b> để xem hoạt cảnh và các vùng ảnh hưởng vẽ đúng bán kính thật. Nhấp vào từng vùng trong bảng kết quả để ẩn/hiện.</div></li>
   <li><span>📐</span><div>Nút <b>Phương pháp & công thức</b> trình bày mô hình Collins, Melosh &amp; Marcus (2005) và các giới hạn của nó.</div></li>
 </ul>`,
@@ -158,6 +160,17 @@ function pickLocation({ lat, lng }) {
   detectSurface(); clearImpact(); refreshHtml(); onParamChange();
 }
 world.onGlobeClick(pickLocation);
+// Tìm địa danh: chọn xong thì nhắm điểm rơi vào đó và quay quả địa cầu tới
+mountPlaceSearch({
+  input: $('iPlace'), list: $('placeList'), dice: $('placeRandom'),
+  onPick(pl) {
+    if (anim) { toast('Đang mô phỏng', 'Đợi vụ va chạm kết thúc rồi chọn nơi khác.', 'warn'); return; }
+    pickLocation(pl);
+    $('scenarioName').innerHTML = `🎯 <span data-no-i18n></span>`;
+    $('scenarioName').lastChild.textContent = pl.name;
+    world.pointOfView({ lat: pl.lat, lng: pl.lng, altitude: Math.max(1.2, Math.min(2.2, world.pointOfView().altitude)) }, 1000);
+  },
+});
 // các lớp vẽ đè (vùng ảnh hưởng, chấm đảo) chặn sự kiện nhấp của quả địa cầu ⇒ chuyển tiếp toạ độ
 world.onPolygonClick((_, __, c) => c && pickLocation(c));
 world.onPointClick((_, __, c) => c && pickLocation(c));
