@@ -140,6 +140,14 @@ let DEBUG = false;
 export async function startI18n() {
   if (!isEn) return;
   document.documentElement.lang = 'en';
+  // SEO: bản tiếng Anh (?lang=en) tự nhận mình là địa chỉ chuẩn, khớp với hreflang trong <head>
+  const en = document.querySelector('link[rel=alternate][hreflang=en]')?.href;
+  if (en) {
+    document.querySelector('link[rel=canonical]')?.setAttribute('href', en);
+    document.querySelector('meta[property="og:url"]')?.setAttribute('content', en);
+  }
+  document.querySelector('meta[property="og:locale"]')?.setAttribute('content', 'en_US');
+  document.querySelector('meta[property="og:locale:alternate"]')?.setAttribute('content', 'vi_VN');
   document.documentElement.classList.add('i18n-pending');
   const reveal = () => document.documentElement.classList.remove('i18n-pending');
   const failsafe = setTimeout(reveal, 2500);
