@@ -14,7 +14,25 @@ import { sfx, bindSoundToggle } from '../lib/sfx.js';
 import { craters, craterFrom, refreshDem, demTiles, waterDepthAt, surfaceAt } from '../lib/crater-dem.js';
 
 const $ = id => document.getElementById(id);
-mountTopbar('advanced');
+mountTopbar('advanced', '', {
+  tour: [
+  { title: 'Bản đồ 3D nâng cao', text: 'Ảnh vệ tinh và địa hình thật. Ở đây bạn ném thiên thạch xuống đúng con phố, ngọn núi bạn muốn và xem hố lõm vào mặt đất.' },
+  { sel: '#map', title: 'Chọn điểm rơi', text: 'Kéo để di chuyển, cuộn để phóng to, giữ chuột phải (hoặc Ctrl + kéo) để nghiêng. Nhấp một lần để đặt điểm rơi.' },
+  { sel: '#aD', up: '.field', title: 'Thông số thiên thạch', text: 'Đường kính, vận tốc và góc rơi. Kéo thanh trượt, kết quả bên dưới cập nhật ngay.' },
+  { sel: '#aT', up: '.field', title: 'Bề mặt', text: 'Đá trầm tích, đá kết tinh hay nước cho hố to nhỏ khác nhau. Chọn nước thì độ sâu biển được tra tự động.' },
+  { sel: '#aTerrain', title: 'Địa hình 3D', text: 'Bật để thấy núi đồi nổi lên. Thanh Phóng đại độ cao làm địa hình rõ hơn khi vùng đất bằng phẳng.' },
+  { sel: '#aLaunch', title: 'Ném!', text: 'Bấm để thả. Nút Xoá hố trả địa hình về như cũ để thử lại.' },
+  { sel: '#aStats', title: 'Số liệu', text: 'Kích thước hố, năng lượng và các vùng ảnh hưởng, tính cùng mô hình với trang Destroyer.' },
+  { sel: '#helpBtn', title: 'Xem lại lúc nào cũng được', text: 'Nút Trợ giúp (phím ?) có tóm tắt cách dùng và nút mở lại hướng dẫn này.' },
+  ],
+  help: `<ul class="about-list">
+  <li><span>🗺</span><div><b>Di chuyển bản đồ:</b> kéo để đi, cuộn để phóng to, giữ chuột phải hoặc Ctrl + kéo để xoay và nghiêng.</div></li>
+  <li><span>📍</span><div><b>Chọn điểm rơi:</b> nhấp một lần lên bản đồ.</div></li>
+  <li><span>☄</span><div><b>Thông số:</b> đường kính, vận tốc, góc rơi và bề mặt ở bảng bên trái, rồi bấm nút ném.</div></li>
+  <li><span>⛰</span><div><b>Địa hình 3D:</b> bật/tắt và phóng đại độ cao để hố hiện rõ hơn; Xoá hố để làm lại.</div></li>
+  <li><span>↩</span><div>Nút quay lại đưa bạn về Destroyer với cùng thông số.</div></li>
+</ul>`,
+});
 
 // ---- tham số từ địa chỉ (Destroyer truyền sang) ----
 const q = new URLSearchParams(location.search);
