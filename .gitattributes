@@ -1,0 +1,7 @@
+# Giữ LF cho tệp văn bản: trình duyệt đọc nguyên trạng, CRLF làm hỏng việc tra tên NEO
+* text=auto eol=lf
+*.bin binary
+*.glb binary
+*.wasm binary
+*.jpg binary
+*.png binary

@@ -31,7 +31,7 @@ async function openPage(path, { width = 1440, height = 900, mobile = false, fres
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
   page.on('requestfailed', r => errors.push(`request failed: ${r.url()} (${r.failure()?.errorText})`));
-  if (fresh) await page.evaluateOnNewDocument(() => { try { localStorage.setItem('impactor.about.v1', '1'); localStorage.setItem('impactor.dog.mute', '1'); } catch {} });
+  if (fresh) await page.evaluateOnNewDocument(() => { try { localStorage.setItem('impactor.about.v1', '1'); localStorage.setItem('impactor.dog.mute', '1'); localStorage.setItem('impactor.predict', '0'); } catch {} });
   await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !document.getElementById('loader'), { timeout: 60000 });
   return { page, errors };
@@ -126,7 +126,8 @@ const visible = (page, sel) => page.$eval(sel, e => { const s = getComputedStyle
   const zones = await page.$$('#results .zone');
   await zones[0].click(); await sleep(200);
   check('Destroyer: bấm vùng để ẩn', await page.$eval('#results .zone', e => e.classList.contains('off')));
-  // nhấp lên quả địa cầu để chọn vị trí
+  // nhấp lên quả địa cầu để chọn vị trí (đợi hoạt cảnh hạ cánh xong: lúc đó nút thả bật lại)
+  await page.waitForFunction(() => !document.getElementById('launch').disabled, { timeout: 30000 }).catch(() => {});
   const lat0 = await page.$eval('#iLat', e => e.value);
   await page.mouse.click(720, 450); await sleep(500);
   check('Destroyer: nhấp quả địa cầu đổi toạ độ', (await page.$eval('#iLat', e => e.value)) !== lat0, `${lat0} → ${await page.$eval('#iLat', e => e.value)}`);

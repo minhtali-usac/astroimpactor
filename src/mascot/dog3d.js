@@ -125,6 +125,10 @@ function buildDog() {
   return { root, body, head, dog, eyes, ears, tail, tongue, paws, antTip };
 }
 
+const CAM_FOV = 28, CAM_DIST = 6.6;
+/** Chiều cao (đơn vị cảnh) mà khung vẽ nhìn thấy ở mặt phẳng chứa chú chó. */
+const VIEW_H = 2 * CAM_DIST * Math.tan((CAM_FOV / 2) * Math.PI / 180);
+
 function makeScene() {
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xc9d8ff, 0x10121f, 0.7));
@@ -132,8 +136,8 @@ function makeScene() {
   const rimV = new THREE.DirectionalLight(0xff5436, 1.3); rimV.position.set(-3.5, 1.2, -2); scene.add(rimV);
   const rimO = new THREE.DirectionalLight(0xff8a2b, 0.9); rimO.position.set(3.5, -1, -2); scene.add(rimO);
   const m = buildDog(); scene.add(m.root);
-  const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 30);
-  cam.position.set(0, -0.2, 6.6); cam.lookAt(0, -0.48, 0);
+  const cam = new THREE.PerspectiveCamera(CAM_FOV, 1, 0.1, 30);
+  cam.position.set(0, -0.2, CAM_DIST); cam.lookAt(0, -0.48, 0);
   return { scene, cam, m };
 }
 
@@ -175,7 +179,8 @@ export function mountDog(btn) {
   // vẽ ở độ phân giải gấp ~2,2 lần để khi phóng to (scale 2,1) vẫn sắc nét
   renderer.setPixelRatio(Math.min(3, (window.devicePixelRatio || 1) * 1.6));
   const { scene, cam, m } = makeScene(); withEnv(renderer, scene);
-  renderer.domElement.className = 'mascot-3d';
+  const canvas = renderer.domElement;
+  canvas.className = 'mascot-3d';
   btn.prepend(renderer.domElement);
   btn.classList.add('m3d');
   new ResizeObserver(() => renderer.setSize(size(), size(), false)).observe(btn);
@@ -241,6 +246,12 @@ export function mountDog(btn) {
         if (moodT > 2.6) mood = null;
       } else { m.head.rotation.x += Math.sin(moodT * 12) * 0.08 * Math.max(0, 1 - moodT / 1.2); if (moodT > 1.2) mood = null; }
     }
+    // Nhấp nhô/nhảy: dời cả khung vẽ (và vùng bấm) thay vì dời mô hình trong khung cố định —
+    // trước đây đầu chó nhô ra khỏi mép trên khung và bị cắt mất khi nhảy.
+    const lift = m.root.position.y;
+    m.root.position.y = 0;
+    const pxPerUnit = size() / VIEW_H;
+    canvas.style.transform = lift ? `translate3d(0, ${(-lift * pxPerUnit).toFixed(1)}px, 0)` : '';
     renderer.render(scene, cam);
   };
   requestAnimationFrame(loop);

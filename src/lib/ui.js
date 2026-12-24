@@ -1,6 +1,8 @@
 // Tiện ích giao diện dùng chung: header/footer theo nhận diện USAC, thông báo, chú giải,
 // hộp thoại, thanh trượt
 import { ABOUT_HTML } from './about.js';
+import { topbarButtonsHtml, mountLearn, term } from './learn.js';
+import { LANG, setLang, startI18n } from './i18n.js';
 
 const PAGES = [
   { id: 'solar', href: './index.html', title: 'Quan sát NEO', sub: 'Hệ Mặt Trời 3D' },
@@ -43,6 +45,8 @@ export function mountTopbar(active, extraHtml = '', opts = {}) {
     </nav>
     <div class="topbar-spacer"></div>
     ${extraHtml}
+    ${topbarButtonsHtml()}
+    <button type="button" class="hbtn lang-btn" id="langBtn" title="${LANG === 'en' ? 'Chuyển sang tiếng Việt' : 'Switch to English'}" data-no-i18n>${LANG === 'en' ? 'VI' : 'EN'}</button>
     ${opts.help ? `<button type="button" class="hbtn" id="helpBtn" title="Hướng dẫn sử dụng (phím ?)">${ICON.help}<span class="lbl">Trợ giúp</span></button>` : ''}
     <button type="button" class="hbtn" id="aboutBtn" title="Giới thiệu IMPACTOR">${ICON.about}<span class="lbl">Giới thiệu</span></button>`;
   document.body.prepend(bar);
@@ -64,6 +68,9 @@ export function mountTopbar(active, extraHtml = '', opts = {}) {
   }
 
   docModal('aboutModal', 'Giới thiệu IMPACTOR', ABOUT_HTML);
+  mountLearn(active, bar);
+  bar.querySelector('#langBtn').addEventListener('click', () => setLang(LANG === 'en' ? 'vi' : 'en'));
+  startI18n();
   bar.querySelector('#aboutBtn').addEventListener('click', () => openModal('aboutModal'));
   if (opts.help) {
     docModal('helpModal', 'Hướng dẫn sử dụng', opts.help);
@@ -83,7 +90,7 @@ export function toast(title, message = '', type = 'info', ms = 3200) {
   if (!toastHost) { toastHost = document.createElement('div'); toastHost.className = 'toasts'; document.body.appendChild(toastHost); }
   const el = document.createElement('div');
   el.className = `toast ${type}`;
-  el.innerHTML = `<div><div class="t"></div>${message ? '<div class="m"></div>' : ''}</div>`;
+  el.innerHTML = `<div><div class="t"></div>${message ? '<div class="m"></div>' : ''}</div><button type="button" class="toast-x" aria-label="Đóng">✕</button>`;
   el.querySelector('.t').textContent = title;
   if (message) el.querySelector('.m').textContent = message;
   toastHost.appendChild(el);
@@ -108,13 +115,16 @@ export function initTooltips(root = document) {
     tip.style.left = `${x}px`; tip.style.top = `${Math.max(8, y)}px`;
   };
   root.addEventListener('pointerover', e => {
-    const el = e.target.closest?.('[data-tip]');
+    const el = e.target.closest?.('[data-tip], [data-term]');
     if (!el || el === anchor) return;
+    // data-term: lấy định nghĩa từ bảng thuật ngữ dùng chung (bấm để mở bảng)
+    const g = el.hasAttribute('data-tip') ? null : term(el.getAttribute('data-term'));
+    if (!el.hasAttribute('data-tip') && !g) return;
     anchor = el;
-    const title = el.getAttribute('data-tip-title');
-    tip.innerHTML = (title ? `<b></b>` : '') + '<span></span>';
+    const title = g ? g.term : el.getAttribute('data-tip-title');
+    tip.innerHTML = (title ? `<b></b>` : '') + '<span></span>' + (g ? '<em>Bấm để xem trong bảng thuật ngữ</em>' : '');
     if (title) tip.querySelector('b').textContent = title;
-    tip.querySelector('span').textContent = el.getAttribute('data-tip');
+    tip.querySelector('span').textContent = g ? g.def : el.getAttribute('data-tip');
     tip.classList.add('show');
     place();
   });

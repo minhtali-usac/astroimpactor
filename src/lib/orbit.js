@@ -34,22 +34,38 @@ export function wrapPi(x) {
 }
 
 /**
- * Giải phương trình Kepler  M = E − e·sin E  bằng Newton–Raphson.
- * Điểm khởi đầu E₀ = M + e·sin M (hoặc π khi e lớn) hội tụ cho mọi 0 ≤ e < 1.
- * @param {number} M  dị thường trung bình [rad]
+ * Giải phương trình Kepler  M = E − e·sin E  bằng Newton–Raphson có chặn khoảng.
+ * f(E) = E − e·sin E − M tăng đơn điệu và nghiệm luôn nằm trong [M − e, M + e]; bước Newton
+ * nào văng ra ngoài khoảng đang giữ thì thay bằng chia đôi ⇒ hội tụ với mọi 0 ≤ e < 1 và mọi
+ * điểm khởi đầu. (Newton thuần với điểm khởi đầu ấm có thể rơi vào chu trình không hội tụ:
+ * hạt NEO khi đó nhảy liên tục dù thời gian gần như đứng yên.)
+ * @param {number} M  dị thường trung bình [rad], đã đưa về [−π, π]
  * @param {number} e  độ lệch tâm
  * @param {number} [E0] giá trị khởi đầu (vd. E ở khung hình trước → 1–2 vòng lặp)
+ * @param {number} [tol=1e-12] sai số dừng [rad]
  */
-export function solveKepler(M, e, E0) {
-  M = wrapPi(M);
-  let E = E0 ?? (e < 0.8 ? M + e * Math.sin(M) : (M >= 0 ? Math.PI : -Math.PI));
-  for (let k = 0; k < 30; k++) {
+export function solveKeplerReduced(M, e, E0, tol = 1e-12) {
+  let lo = M - e, hi = M + e;
+  let E = E0;
+  if (!(E >= lo && E <= hi)) E = e < 0.8 ? M + e * Math.sin(M) : (M >= 0 ? Math.min(Math.PI, hi) : Math.max(-Math.PI, lo));
+  if (!(E >= lo && E <= hi)) E = 0.5 * (lo + hi);
+  for (let k = 0; k < 60; k++) {
     const f = E - e * Math.sin(E) - M;
-    const d = f / (1 - e * Math.cos(E));
-    E -= d;
-    if (Math.abs(d) < 1e-12) break;
+    if (f > 0) hi = E; else lo = E;
+    let En = E - f / (1 - e * Math.cos(E));
+    if (!(En > lo && En < hi)) En = 0.5 * (lo + hi);
+    const d = En - E;
+    E = En;
+    if (d < tol && d > -tol) break;
   }
   return E;
+}
+
+/** Như solveKeplerReduced nhưng nhận M bất kỳ. */
+export function solveKepler(M, e, E0) {
+  M = wrapPi(M);
+  if (E0 !== undefined) E0 = M + wrapPi(E0 - M);
+  return solveKeplerReduced(M, e, E0);
 }
 
 /** Dị thường thực ν từ dị thường lệch tâm E. */

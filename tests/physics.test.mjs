@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { computeImpact } from '../src/lib/impact.js';
-import { solveKepler, planetPosition, classifyNEO, diameterFromH, meanMotionRadPerDay } from '../src/lib/orbit.js';
+import { solveKepler, solveKeplerReduced, planetPosition, classifyNEO, diameterFromH, meanMotionRadPerDay } from '../src/lib/orbit.js';
 import { integrateFlyby, periapsis, captureRadius, bPlaneShiftKm, kineticDv, MU_EARTH, R_EARTH } from '../src/lib/deflection.js';
 import { subsolarPoint, haversineKm, geodesicRing } from '../src/lib/geo.js';
 
@@ -13,6 +13,17 @@ test('Kepler: nghiệm thoả M = E − e·sin E với mọi e < 1', () => {
     for (let M = -3.1; M <= 3.1; M += 0.37) {
       const E = solveKepler(M, e);
       assert.ok(Math.abs(E - e * Math.sin(E) - M) < 1e-10, `e=${e}, M=${M}`);
+    }
+  }
+});
+
+test('Kepler: khởi động ấm từ nghiệm sai xa vẫn hội tụ (không kẹt chu trình Newton)', () => {
+  for (const e of [0.3, 0.5, 0.52, 0.9, 0.99]) {
+    for (let M = -3.1; M <= 3.1; M += 0.13) {
+      for (const E0 of [-50, -Math.PI, -1, 0, 1, Math.PI, 50, NaN]) {
+        const E = solveKeplerReduced(M, e, E0);
+        assert.ok(Math.abs(E - e * Math.sin(E) - M) < 1e-10, `e=${e}, M=${M}, E0=${E0}`);
+      }
     }
   }
 });
@@ -92,4 +103,53 @@ test('Địa lý: Hà Nội – TP.HCM ~1.140 km; vòng trắc địa đúng bá
 test('Điểm cận nhật: vĩ độ = độ xích vĩ Mặt Trời (±23,44°)', () => {
   within(subsolarPoint(new Date('2026-06-21T12:00:00Z')).lat, 23.3, 23.5, 'hạ chí');
   within(subsolarPoint(new Date('2026-12-21T12:00:00Z')).lat, -23.5, -23.3, 'đông chí');
+});
+
+// Collins, Melosh & Marcus (2005), Bảng 6: hậu quả cách 200 km của ba vụ va chạm (θ = 45°, 20 km/s)
+test('Tại 200 km — kiểu Ries (1,75 km đá, nền kết tinh) khớp Bảng 6', () => {
+  const r = computeImpact({ diameter: 1750, density: 2700, velocity: 20, angle: 45, target: 'crystalline' });
+  const x = r.effectsAt(200_000);
+  within(r.crater.diameter / 1000, 21, 26, 'hố (23,7 km)');
+  within(r.seismicMagnitude, 8.1, 8.5, 'M (8,3)');
+  assert.equal(x.mercalli.roman, 'VII–VIII');
+  within(x.seismicArrival, 39, 41, 'sóng địa chấn tới (40 s)');
+  within(x.ejectaArrival, 195, 215, 'đất đá tới (206 s)');
+  within(x.ejectaThickness, 0.07, 0.11, 'lớp đất đá (0,09 m)');
+  within(x.ejectaFragment * 100, 2.0, 2.8, 'cỡ mảnh (2,4 cm)');
+  within(x.blastArrival, 600, 612, 'sóng xung kích tới (606 s)');
+  within(x.overpressure / 1e5, 0.7, 0.9, 'áp suất dư (0,80 bar)');
+  within(x.wind, 130, 160, 'gió (145 m/s)');
+});
+
+test('Tại 200 km — kiểu Chicxulub (18 km) khớp Bảng 6', () => {
+  const r = computeImpact({ diameter: 18_000, density: 2700, velocity: 20, angle: 45, target: 'crystalline' });
+  const x = r.effectsAt(200_000);
+  within(r.seismicMagnitude, 10.2, 10.6, 'M (10,4)');
+  assert.equal(x.mercalli.roman, 'X–XI');
+  within(x.ejectaThickness, 110, 165, 'lớp đất đá (137 m)');
+  // Eq. 54 thay số trực tiếp cho ~131 bar, Bảng 6 ghi 77 bar; bài báo cũng lưu ý mô hình sóng xung kích
+  // có thể phóng đại 2–5 lần ở năng lượng rất lớn ⇒ chỉ kiểm tra cùng cấp độ lớn.
+  within(x.overpressure / 1e5, 50, 160, 'áp suất dư (77 bar, cùng cấp)');
+  within(x.wind, 1500, 3200, 'gió (2.220 m/s, cùng cấp)');
+});
+
+test('Tại 200 km — kiểu hố Meteor (40 m sắt): khí quyển chặn đất đá, rung nhẹ', () => {
+  const r = computeImpact({ diameter: 40, density: 8000, velocity: 20, angle: 45, target: 'sedimentary' });
+  const x = r.effectsAt(200_000);
+  within(r.seismicMagnitude, 4.6, 5.2, 'M (4,9)');
+  assert.equal(x.mercalli.roman, 'I–II');
+  assert.equal(x.ejectaThickness, 0);
+  assert.ok(x.overpressure / 1e5 < 0.01, `áp suất dư ${x.overpressure / 1e5} bar (0,004)`);
+});
+
+test('Sự kiện lịch sử: mô hình tái hiện đúng loại hiện tượng của từng nhóm', async () => {
+  const { HISTORIC_EVENTS, EVENT_GROUPS } = await import('../src/lib/places.js');
+  for (const e of HISTORIC_EVENTS) {
+    assert.ok(EVENT_GROUPS.some(g => g.id === e.group), `${e.id}: nhóm lạ`);
+    const r = computeImpact(e.params);
+    assert.ok(Number.isFinite(r.energyMt) && r.energyMt > 0, `${e.id}: năng lượng`);
+    if (e.group === 'air') assert.ok(r.isAirburst, `${e.id}: phải nổ trên không`);
+    if (e.group === 'land' || e.group === 'giant') assert.ok(r.crater, `${e.id}: phải có hố`);
+    if (e.group === 'giant') assert.ok(r.crater.diameter > 50_000, `${e.id}: hố khổng lồ > 50 km`);
+  }
 });

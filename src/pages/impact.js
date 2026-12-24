@@ -4,14 +4,17 @@
 //  Hiển thị: globe.gl — các vùng ảnh hưởng vẽ ĐÚNG bán kính thực trên mặt cầu.
 // ============================================================================
 import * as THREE from 'three';
-import { computeImpact, energyComparison, TARGETS } from '../lib/impact.js';
+import { computeImpact, energyComparison, TARGETS, effectiveMagnitude } from '../lib/impact.js';
 import { geodesicRing, destination, haversineKm, normLng } from '../lib/geo.js';
-import { HISTORIC_EVENTS, COMPOSITIONS, CITIES } from '../lib/places.js';
+import { HISTORIC_EVENTS, EVENT_GROUPS, COMPOSITIONS, CITIES } from '../lib/places.js';
 import { createEarthGlobe, isLand, landReady, MAX_SCARS } from '../lib/globe.js';
 import * as fmt from '../lib/format.js';
 import { initBuddy } from '../mascot/buddy.js';
 import { sfx, bindSoundToggle } from '../lib/sfx.js';
 import { initDebug } from '../lib/debug.js';
+import { report, markSeen, recordPrediction, onMissionDone } from '../lib/learn.js';
+import { tr, isEn } from '../lib/i18n.js';
+import { loadPopulation as loadPopGrid, populationWithin as popWithin, populationPoints } from '../lib/population.js';
 import { loadJpl, vAtmFromInf, oddsText, fetchedText, shortName } from '../lib/jpl.js';
 import { mountTopbar, initTooltips, initRanges, paintRange, initCollapsibles, initModals, openModal, toast, loader as makeLoader } from '../lib/ui.js';
 
@@ -78,7 +81,7 @@ function syncLabels() {
 
 els.comp.addEventListener('change', () => {
   if (els.comp.value === 'custom') {
-    const v = Number(prompt('Khối lượng riêng (kg/m³):', state.density));
+    const v = Number(prompt(tr('Khối lượng riêng (kg/m³):'), state.density));
     if (Number.isFinite(v) && v >= 300 && v <= 9000) state.density = v;
     els.comp.value = [...els.comp.options].some(o => +o.value === state.density) ? String(state.density) : 'custom';
   } else state.density = +els.comp.value;
@@ -89,24 +92,11 @@ els.target.addEventListener('click', e => { const b = e.target.closest('button')
 [els.lat, els.lng].forEach(el => el.addEventListener('change', () => { detectSurface(); updateTargetMarker(); onParamChange(); }));
 
 // ---------------------------------------------------------------------------
-//  Dân số (11.286 khu đô thị, ~2,46 tỷ người)
+//  Dân số: lưới WorldPop 2020 toàn cầu (ô 1/8°, ~7,8 tỷ người), tính theo diện tích
 // ---------------------------------------------------------------------------
 let POP = null;
-async function loadPopulation() {
-  const txt = await (await fetch('./data/population.csv')).text();
-  const rows = txt.trim().split('\n').slice(1);
-  POP = { lat: new Float32Array(rows.length), lng: new Float32Array(rows.length), n: new Float64Array(rows.length) };
-  rows.forEach((r, i) => { const [a, b, c] = r.split(','); POP.lat[i] = +a; POP.lng[i] = +b; POP.n[i] = +c; });
-}
-function populationWithin(lat, lng, radiiKm) {
-  const out = radiiKm.map(() => 0);
-  if (!POP) return out;
-  for (let i = 0; i < POP.n.length; i++) {
-    const d = haversineKm(lat, lng, POP.lat[i], POP.lng[i]);
-    for (let z = 0; z < radiiKm.length; z++) if (d <= radiiKm[z]) out[z] += POP.n[i];
-  }
-  return out;
-}
+async function loadPopulation() { POP = await loadPopGrid(); }
+const populationWithin = (lat, lng, radiiKm) => popWithin(POP, lat, lng, radiiKm);
 
 // ---------------------------------------------------------------------------
 //  Quả địa cầu
@@ -144,6 +134,7 @@ function refreshHtml() {
 function updateTargetMarker() { refreshHtml(); }
 
 function pickLocation({ lat, lng }) {
+  state.observer = null; // điểm quan sát mặc định: thành phố gần điểm rơi nhất
   if (anim) return;
   els.lat.value = lat.toFixed(3); els.lng.value = lng.toFixed(3);
   state.scenario = null; $('scenarioName').textContent = 'Kịch bản tuỳ chỉnh';
@@ -209,7 +200,7 @@ world
 
 const SCAR_ZONES = new Set(['crater', 'cavity', 'fireball']);
 // ---------------------------------------------------------------------------
-//  Lớp dân cư dạng lục giác: cột cao theo số dân đô thị, màu theo mức tàn phá
+//  Lớp dân cư dạng lục giác: cột cao theo số dân, màu theo mức tàn phá
 // ---------------------------------------------------------------------------
 function popZoneOf(r, dkm) {
   const z = r.zones.filter(z => (z.group === 'blast' || z.group === 'thermal' || z.id === 'fireball' || z.id === 'crater') && z.radius / 1000 >= dkm)
@@ -221,13 +212,10 @@ function drawPopHex(r) {
   if (!POP || !state.popLayer) { world.hexBinPointsData([]); return; }
   const outer = Math.max(0, ...r.zones.filter(z => z.group === 'blast' || z.group === 'thermal').map(z => z.radius)) / 1000;
   if (outer < 1) { world.hexBinPointsData([]); return; }
-  const pts = [];
-  for (let i = 0; i < POP.n.length; i++) {
-    const d = haversineKm(p.lat, p.lng, POP.lat[i], POP.lng[i]);
-    if (d <= outer) pts.push({ lat: POP.lat[i], lng: POP.lng[i], n: POP.n[i] });
-  }
-  // ô lục giác H3 to/nhỏ theo bán kính vùng ảnh hưởng (cạnh ≈ 160 / 60 / 22 / 8,5 / 3,2 km)
+  // ô lục giác H3 to/nhỏ theo bán kính vùng ảnh hưởng (cạnh ≈ 160 / 60 / 22 / 8,5 / 3,2 km);
+  // điểm dân cư được gộp về cỡ ~1/3 cạnh lục giác cho nhẹ
   const res = outer > 3000 ? 2 : outer > 800 ? 3 : outer > 200 ? 4 : outer > 60 ? 5 : 6;
+  const pts = populationPoints(POP, p.lat, p.lng, outer, [0, 0, 55, 28, 0, 0, 0][res]);
   const maxW = Math.max(1, ...pts.map(q => q.n));
   const hz = new Map();
   world
@@ -238,7 +226,7 @@ function drawPopHex(r) {
     .hexSideColor(h => { const z = zoneFor(h); return z ? hexA(z.color, 0.45) : 'rgba(200,200,200,0.3)'; })
     .hexLabel(h => {
       const c = centerOf(h), d = haversineKm(p.lat, p.lng, c.lat, c.lng), z = zoneFor(h);
-      return `<div class="g-tip"><b>👥 ${fmt.people(h.sumWeight)}</b> dân đô thị<br>cách tâm ${fmt.num(d)} km${z ? `<br>${z.label}` : ''}</div>`;
+      return `<div class="g-tip"><b>👥 ${fmt.people(h.sumWeight)}</b> người<br>cách tâm ${fmt.num(d)} km${z ? `<br>${z.label}` : ''}</div>`;
     })
     .hexBinPointsData(pts);
   // tâm ô = trung bình các điểm dân cư theo trọng số
@@ -262,7 +250,55 @@ function hexA(hex, a) {
 // ---------------------------------------------------------------------------
 //  Bảng kết quả
 // ---------------------------------------------------------------------------
+/** Khoảng cách (km) tới đất liền gần nhất: dò theo 36 hướng, bước tăng dần (đủ cho ước lượng sóng thần). */
+function nearestLandKm(lat, lng) {
+  if (isLand(lat, lng) === null) return null;
+  const steps = [];
+  for (let d = 5; d <= 4000; d *= 1.12) steps.push(d);
+  for (const d of steps) {
+    for (let b = 0; b < 36; b++) {
+      const [lo, la] = destination(lat, lng, (b / 36) * 2 * Math.PI, d / 6371);
+      if (isLand(la, lo)) return d;
+    }
+  }
+  return null;
+}
+
+/** Thành phố để chọn làm "điểm quan sát": gần nhất trước, luôn có Hà Nội và TP.HCM. */
+function observerOptions(p) {
+  const all = CITIES.map(c => ({ ...c, d: haversineKm(p.lat, p.lng, c.lat, c.lng) })).sort((a, b) => a.d - b.d);
+  const pick = all.slice(0, 8);
+  for (const n of ['Hà Nội', 'TP. Hồ Chí Minh']) if (!pick.some(c => c.name === n)) pick.push(all.find(c => c.name === n));
+  return pick;
+}
+
+/** Diễn biến tại một điểm quan sát, xếp theo thời điểm từng hậu quả ập tới. */
+function observerTimeline(r, c) {
+  const x = r.effectsAt(Math.max(c.d, 0.01) * 1000);
+  const ev = [];
+  if (x.fireballVisible) ev.push({ t: 0, ic: '🔥', h: 'Nằm trong quả cầu lửa', b: 'Mọi thứ bị thiêu rụi ngay lập tức.' });
+  else if (x.thermal > 1e4) ev.push({ t: 0, ic: '☀️', h: 'Chớp sáng & sức nóng', b: `Nhiệt lượng ${fmt.sig(x.thermal / 1e6)} MJ/m² — ${x.thermalLevel ? `<b>${x.thermalLevel.label.toLowerCase()}</b> với da trần` : 'chưa đủ gây bỏng'}.` });
+  if (x.mercalli && x.mercalli.roman !== '—') ev.push({ t: x.seismicArrival, ic: '🌋', h: `Rung chấn cấp ${x.mercalli.roman} (<span data-term="mercalli">Mercalli</span>)`, b: `Như động đất M ${fmt.num(x.seismicMagnitude, 1)} ngay dưới chân: ${x.mercalli.text}` });
+  if (x.ejectaThickness > 1e-4 && x.ejectaArrival) ev.push({ t: x.ejectaArrival, ic: '🪨', h: '<span data-term="ejecta">Mưa đất đá</span>', b: `Phủ một lớp dày ${fmt.small(x.ejectaThickness)}${x.ejectaFragment ? `, mảnh trung bình cỡ ${fmt.small(x.ejectaFragment)}` : ''}.` });
+  const psi = x.overpressure / 6894.76;
+  if (psi >= 0.1) ev.push({ t: x.blastArrival, ic: '💨', h: '<span data-term="shock">Sóng xung kích</span>', b: `Áp suất dư ${fmt.sig(x.overpressure / 1000)} kPa, gió giật ${fmt.num(x.wind)} m/s (${fmt.num(x.wind * 3.6)} km/h) — ${x.blastLevel ? x.blastLevel.label.toLowerCase() : psi >= 0.5 ? 'kính có thể nứt' : 'chỉ nghe tiếng nổ lớn'}${x.wind > 62 ? '; ~90% cây đổ' : x.wind > 40 ? '; ~30% cây đổ' : ''}.` });
+  if (r.water && x.tsunami > 0.5) ev.push({ t: x.tsunamiArrival, ic: '🌊', h: '<span data-term="vandorn">Sóng thần</span> (nếu ở ven biển)', b: `Biên độ ngoài khơi tối đa ~${fmt.dist(x.tsunami)}. Đây là cận trên: sóng do va chạm có thể vỡ ngay trên thềm lục địa.` });
+  return ev.sort((a, b) => a.t - b.t);
+}
+
 const seismicWord = M => M < 4 ? 'nhẹ' : M < 5 ? 'nhẹ, cảm nhận rõ' : M < 6 ? 'trung bình' : M < 7 ? 'mạnh' : M < 8 ? 'rất mạnh' : 'cực mạnh';
+
+function observerHtml(r, p) {
+  const opts = observerOptions(p);
+  const c = opts.find(o => o.name === state.observer) ?? opts[0];
+  const ev = observerTimeline(r, c);
+  return `<div class="section obs">
+    <div class="section-title">Nếu bạn đứng ở… <span class="info" data-tip-title="Hậu quả tại một điểm" data-tip="Mỗi hậu quả lan đi với tốc độ khác nhau: ánh sáng tới ngay, sóng địa chấn ~5 km/s, đất đá bay theo đường đạn, sóng xung kích ~330 m/s (Collins và cs. 2005, Eq. 41–64)."></span></div>
+    <select id="obsSel" class="obs-sel">${opts.map(o => `<option value="${o.name}" ${o === c ? 'selected' : ''}>${o.name} · cách ${fmt.num(o.d)} km</option>`).join('')}</select>
+    ${ev.length ? `<ol class="obs-tl">${ev.map(e => `<li><span class="t">${e.t < 1 ? 'tức thì' : '+' + fmt.duration(e.t)}</span><span class="ic">${e.ic}</span><div><b>${e.h}</b><p>${e.b}</p></div></li>`).join('')}</ol>`
+      : `<p class="muted">Ở ${c.name} hầu như không cảm nhận được gì — quá xa để chịu ảnh hưởng.</p>`}
+  </div>`;
+}
 
 function renderResults() {
   const r = state.result, p = r.p;
@@ -276,15 +312,16 @@ function renderResults() {
   const levelOf = dkm => { const z = r.zones.filter(z => z.radius / 1000 >= dkm).sort((a, b) => a.radius - b.radius)[0]; return z ? z.label : ''; };
 
   const kind = r.isAirburst
-    ? `<div class="hero air"><div class="k">Nổ trên không ở độ cao</div><div class="v">${fmt.num(r.airburstAlt / 1000, 1)} km</div><div class="c">Thiên thạch vỡ vụn ở ${fmt.num(r.breakupAlt / 1000, 1)} km và bùng nổ trước khi chạm đất — <b>không tạo hố</b>.</div></div>`
+    ? `<div class="hero air"><div class="k"><span data-term="airburst">Nổ trên không</span> ở độ cao</div><div class="v">${fmt.num(r.airburstAlt / 1000, 1)} km</div><div class="c">Thiên thạch vỡ vụn ở ${fmt.num(r.breakupAlt / 1000, 1)} km và bùng nổ trước khi chạm đất — <b>không tạo hố</b>.</div></div>`
     : `<div class="hero"><div class="k">${p.target === 'water' ? 'Rơi xuống đại dương' : 'Va chạm mặt đất'} với vận tốc</div><div class="v">${fmt.num(r.impactVelocity / 1000, 1)} km/s</div><div class="c">${r.intact ? 'Thiên thạch đủ bền, xuyên qua khí quyển gần như nguyên vẹn.' : `Vỡ vụn ở ${fmt.num(r.breakupAlt / 1000, 1)} km nhưng các mảnh vẫn chạm đất.`}</div></div>`;
 
   const shockArrival = hitCities.length ? (() => { const c = hitCities[0]; return `Sóng xung kích tới <b>${c.name}</b> (cách ${fmt.num(c.d)} km) sau khoảng <b>${fmt.num(c.d / 0.34 / 60, 0)} phút</b>.`; })() : '';
 
   $('results').innerHTML = `
+    ${state.landed ? predictHtml() : ''}
     ${state.landed ? '' : `<div class="note" style="margin-top:10px">Kết quả <b>dự kiến</b> · bấm <b>☄️ Thả thiên thạch</b> để xem trên bản đồ</div>`}
     <div class="hero" style="background:linear-gradient(135deg,rgba(139,123,255,.14),rgba(94,231,255,.06));border-color:rgba(139,123,255,.35)">
-      <div class="k">Năng lượng giải phóng</div>
+      <div class="k">Năng lượng giải phóng <span data-term="mt">(TNT)</span></div>
       <div class="v" style="color:#d6ceff">${fmt.energy(r.energyMt)}</div>
       <div class="c">≈ ${fmt.sig(hiroshima)} lần bom Hiroshima · ${cmp.ratio >= 0.67 && cmp.ratio <= 1.5 ? 'tương đương' : cmp.ratio < 1 ? `bằng ${fmt.sig(cmp.ratio * 100)}%` : `gấp ${fmt.sig(cmp.ratio)} lần`} ${cmp.label}</div>
     </div>
@@ -308,7 +345,7 @@ function renderResults() {
       </div>
     </div>
     <div class="section">
-      <div class="section-title">Vùng ảnh hưởng <span class="info" data-tip-title="Bật/tắt lớp" data-tip="Nhấp vào từng vùng để ẩn/hiện trên bản đồ. Dân số tính theo dữ liệu 11.286 khu đô thị."></span></div>
+      <div class="section-title">Vùng ảnh hưởng <span class="info" data-tip-title="Bật/tắt lớp" data-tip="Nhấp vào từng vùng để ẩn/hiện trên bản đồ. Dân số tính theo lưới WorldPop 2020 (ô ~14 km), lấy phần diện tích nằm trong mỗi vòng."></span></div>
       ${r.zones.length ? r.zones.map(z => `
         <div class="zone ${(state.layers[z.id] ?? DEFAULT_LAYERS[z.id]) ? '' : 'off'}" data-z="${z.id}">
           <span class="sw" style="background:${z.fill ?? hexA(z.color, 0.35)};border:2px solid ${z.color}"></span>
@@ -318,21 +355,27 @@ function renderResults() {
     </div>
     ${hitCities.length ? `<div class="section"><div class="section-title">Thành phố trong vùng ảnh hưởng</div>
       <div class="cities">${hitCities.slice(0, 18).map(c => `<span class="${c.vn ? 'vn' : ''}" title="${levelOf(c.d)}">${c.name} · ${fmt.num(c.d)} km</span>`).join('')}</div></div>` : ''}
+    ${observerHtml(r, p)}
     <div class="section">
       <div class="section-title">Số liệu khác</div>
       <div class="stat-grid">
-        ${r.crater ? `<div class="stat"><div class="k">Đường kính hố</div><div class="v">${fmt.dist(r.crater.diameter)}</div></div>
+        ${r.crater ? `<div class="stat"><div class="k"><span data-term="complex">Đường kính hố</span> <small>(${r.crater.type === 'complex' ? 'phức tạp' : 'đơn giản'})</small></div><div class="v">${fmt.dist(r.crater.diameter)}</div></div>
         <div class="stat"><div class="k">Độ sâu hố</div><div class="v">${fmt.dist(r.crater.depth)}</div></div>` : ''}
         ${r.seismicMagnitude ? `<div class="stat" data-tip="Độ lớn động đất tương đương do sóng địa chấn từ vụ va chạm (Eq. 40)."><div class="k">Động đất</div><div class="v">M ${fmt.num(r.seismicMagnitude, 1)} <small>${seismicWord(r.seismicMagnitude)}</small></div></div>` : ''}
-        <div class="stat" data-tip="Khoảng thời gian trung bình giữa hai va chạm có năng lượng tương tự trên Trái Đất (Eq. 3)."><div class="k">Tần suất</div><div class="v" style="font-size:14px">1 lần / ${fmt.years(r.recurrenceYears)}</div></div>
-        ${r.fireballRadius ? `<div class="stat"><div class="k">Quả cầu lửa</div><div class="v">${fmt.dist(r.fireballRadius)}</div></div>` : ''}
-        ${r.water ? `<div class="stat"><div class="k">Sóng thần cách 100 km</div><div class="v">${fmt.dist(r.water.waveAt(100_000))}</div></div>
-        <div class="stat"><div class="k">Sóng thần cách 1.000 km</div><div class="v">${fmt.dist(r.water.waveAt(1_000_000))}</div></div>` : ''}
+        <div class="stat" data-tip="Khoảng thời gian trung bình giữa hai va chạm có năng lượng tương tự trên Trái Đất (Eq. 3)."><div class="k"><span data-term="recurrence">Tần suất</span></div><div class="v" style="font-size:14px">1 lần / ${fmt.years(r.recurrenceYears)}</div></div>
+        ${r.fireballRadius ? `<div class="stat"><div class="k"><span data-term="fireball">Quả cầu lửa</span></div><div class="v">${fmt.dist(r.fireballRadius)}</div></div>` : ''}
+        ${r.water ? (() => {
+          const coast = nearestLandKm(p.lat, p.lng);
+          const tip = 'Biên độ ngoài khơi giảm ~1/r, sóng dài đi với tốc độ √(g·h). Đây là cận trên: Collins và cs. (2005) cố ý không tính sóng thần vì sóng do va chạm có bước sóng ngắn, dễ vỡ trên thềm lục địa (hiệu ứng Van Dorn).';
+          return coast ? `<div class="stat" data-tip="${tip}"><div class="k">Bờ gần nhất ~${fmt.num(coast)} km</div><div class="v">≤ ${fmt.dist(r.water.waveAt(coast * 1000))}</div><div class="k">sóng tới sau ${fmt.duration(coast * 1000 / Math.sqrt(9.81 * p.waterDepth))}</div></div>`
+            : `<div class="stat" data-tip="${tip}"><div class="k">Sóng thần cách 1.000 km</div><div class="v">≤ ${fmt.dist(r.water.waveAt(1_000_000))}</div></div>`;
+        })() : ''}
       </div>
     </div>
     <div class="section"><button class="btn btn-block" id="methodBtn">📐 Phương pháp & công thức</button></div>`;
 
   $('methodBtn').addEventListener('click', () => openModal('methodModal'));
+  $('obsSel')?.addEventListener('change', e => { state.observer = e.target.value; renderResults(); });
   $('popLayer')?.addEventListener('change', e => { state.popLayer = e.target.checked; drawPopHex(r); });
   $('results').querySelectorAll('.zone').forEach(el => el.addEventListener('click', () => {
     const id = el.dataset.z;
@@ -443,6 +486,92 @@ function clearImpact() {
   world.polygonsData([]); world.hexBinPointsData([]);
   zoneLabels = [];
 }
+
+// ---------------------------------------------------------------------------
+//  Học qua chơi: dự đoán trước khi thả (Dự đoán – Quan sát – Giải thích)
+// ---------------------------------------------------------------------------
+const PREDICT_KEY = 'impactor.predict';
+const predictOn = () => { try { return localStorage.getItem(PREDICT_KEY) !== '0'; } catch { return true; } };
+const E_BANDS = [
+  { id: 0, label: 'Dưới 1 lần', max: 1 },
+  { id: 1, label: '1 – 1.000 lần', max: 1e3 },
+  { id: 2, label: '1.000 – 1 triệu lần', max: 1e6 },
+  { id: 3, label: 'Hơn 1 triệu lần', max: Infinity },
+];
+const bandOf = mt => E_BANDS.find(b => mt / 0.015 < b.max).id;
+function buildPredictModal() {
+  const m = document.createElement('div');
+  m.className = 'modal'; m.id = 'predictModal';
+  m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-label', 'Dự đoán trước khi thả');
+  m.innerHTML = `<div class="modal-card">
+    <button type="button" class="btn icon-btn modal-x" data-close aria-label="Đóng">✕</button>
+    <h3>🔮 Bạn đoán thử?</h3>
+    <p>Đoán trước rồi xem kết quả giúp bạn nhớ lâu hơn. Không có điểm trừ!</p>
+    <div class="pd-q">1. Thiên thạch này sẽ…</div>
+    <div class="pd-opts" data-q="kind"><button type="button" class="chip" data-v="air">💥 Nổ trên không</button><button type="button" class="chip" data-v="ground" id="pdGround">🕳️ Chạm mặt đất, tạo hố</button></div>
+    <div class="pd-q">2. Năng lượng cỡ bao nhiêu lần bom Hiroshima (15 kiloton)?</div>
+    <div class="pd-opts" data-q="band">${E_BANDS.map(b => `<button type="button" class="chip" data-v="${b.id}">${b.label}</button>`).join('')}</div>
+    <label class="switch" style="margin-top:14px"><input type="checkbox" id="pdOn" checked><span class="track"></span><span class="lbl">Hỏi trước mỗi lần thả</span></label>
+    <div class="modal-actions"><button type="button" class="btn" id="pdSkip">Bỏ qua, thả luôn</button><button type="button" class="btn btn-danger" id="pdGo" disabled>☄️ Thả!</button></div>
+  </div>`;
+  document.body.appendChild(m);
+  const pick = {};
+  m.querySelectorAll('.pd-opts').forEach(g => g.addEventListener('click', e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    g.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b));
+    pick[g.dataset.q] = b.dataset.v;
+    m.querySelector('#pdGo').disabled = !(pick.kind && pick.band !== undefined);
+  }));
+  const close = () => m.classList.remove('show');
+  m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-close]')) close(); });
+  m.querySelector('#pdOn').addEventListener('change', e => { try { localStorage.setItem(PREDICT_KEY, e.target.checked ? '1' : '0'); } catch { /* bỏ qua */ } });
+  m.querySelector('#pdSkip').addEventListener('click', () => { close(); state.prediction = null; launch(); });
+  m.querySelector('#pdGo').addEventListener('click', () => { close(); state.prediction = { kind: pick.kind, band: +pick.band }; launch(); });
+  return { open() {
+    Object.keys(pick).forEach(k => delete pick[k]);
+    m.querySelectorAll('.chip').forEach(x => x.classList.remove('on'));
+    m.querySelector('#pdGo').disabled = true;
+    m.querySelector('#pdGround').textContent = params().target === 'water' ? '🌊 Lao xuống mặt biển' : '🕳️ Chạm mặt đất, tạo hố';
+    m.querySelector('#pdOn').checked = predictOn();
+    m.classList.add('show');
+  } };
+}
+let predictUI = null;
+/** Thả thiên thạch, hỏi dự đoán trước nếu người chơi bật tính năng này. */
+function requestLaunch() {
+  if (anim) return;
+  if (pres || !predictOn()) { state.prediction = null; return launch(); }
+  (predictUI ??= buildPredictModal()).open();
+}
+
+/** Chấm dự đoán, kiểm tra nhiệm vụ sau mỗi lần va chạm. */
+function afterLanding(r, p) {
+  state.predictResult = null;
+  if (state.prediction) {
+    const truthKind = r.isAirburst ? 'air' : 'ground', truthBand = bandOf(r.energyMt);
+    const ok1 = state.prediction.kind === truthKind, ok2 = state.prediction.band === truthBand;
+    const why1 = r.isAirburst
+      ? `Áp suất khí động ρv² vượt độ bền ${fmt.sig(r.strength / 1e6)} MPa ở ${fmt.num(r.breakupAlt / 1000, 1)} km; các mảnh giãn ra như bánh kếp rồi nổ ở ${fmt.num(r.airburstAlt / 1000, 1)} km.`
+      : r.intact ? `Thiên thạch đủ bền (${fmt.sig(r.strength / 1e6)} MPa) nên áp suất khí động không phá vỡ được nó trước khi chạm ${p.target === 'water' ? 'mặt biển' : 'đất'}.`
+      : `Nó vỡ ở ${fmt.num(r.breakupAlt / 1000, 1)} km, nhưng các mảnh chưa kịp giãn đủ rộng (gấp 7 lần) trước khi chạm ${p.target === 'water' ? 'mặt biển' : 'đất'}.`;
+    const why2 = `E = ½mv² ≈ ${fmt.sig(r.energyMt / 0.015)} lần Hiroshima. Khối lượng tăng theo lập phương đường kính: gấp đôi đường kính ⇒ năng lượng gấp 8.`;
+    state.predictResult = { ok1, ok2, why1, why2 };
+    const perfect = recordPrediction((ok1 ? 1 : 0) + (ok2 ? 1 : 0), 2);
+    report('impact', 'predict', r, { perfect });
+    state.prediction = null;
+  }
+  // "Rung từ xa": có thành phố rung cấp VII+ mà sóng xung kích tới đó < 1 psi
+  const farShake = r.seismicMagnitude != null && CITIES.some(c => {
+    const d = haversineKm(p.lat, p.lng, c.lat, c.lng) * 1000;
+    return effectiveMagnitude(r.seismicMagnitude, d) >= 6 && r.overpressureAt(d) < 6894.76;
+  });
+  report('impact', 'impact', r, { farShake });
+}
+const predictHtml = () => {
+  const x = state.predictResult; if (!x) return '';
+  return `<div class="pd-res"><div><b>Dự đoán của bạn</b> <span class="stars">${x.ok1 ? '⭐' : '☆'}${x.ok2 ? '⭐' : '☆'}</span></div>
+    <p>${x.ok1 ? '✔' : '✘'} ${x.why1}</p><p>${x.ok2 ? '✔' : '✘'} ${x.why2}</p></div>`;
+};
 
 function launch() {
   clearImpact();
@@ -568,6 +697,7 @@ function explode(a) {
 
   setTimeout(() => {
     state.landed = true;
+    if (!pres) afterLanding(r, p);
     drawZones();
     renderResults();
     const pop = r.zones.find(z => z.id === 'op5')?.pop ?? 0;
@@ -580,18 +710,18 @@ function explode(a) {
       const s2 = world.getScreenCoords(p.lat, p.lng, 0);
       dog.visit(s2.x, s2.y + 110, { say: line, mood: r.energyMt > 1e3 ? 'sad' : 'think', stay: 5500 });
     }
-    if (!pres) toast(r.isAirburst ? 'Nổ trên không!' : 'Va chạm!', `${fmt.energy(r.energyMt)}${pop ? ` · ~${fmt.people(pop)} dân đô thị trong vùng 5 psi` : ''}`, r.energyMt > 100 ? 'danger' : 'warn', 4500);
+    if (!pres) toast(r.isAirburst ? 'Nổ trên không!' : 'Va chạm!', `${fmt.energy(r.energyMt)}${pop ? ` · ~${fmt.people(pop)} người trong vùng 5 psi` : ''}`, r.energyMt > 100 ? 'danger' : 'warn', 4500);
   }, 900);
 }
 
-$('launch').addEventListener('click', () => { if (!anim) launch(); });
+$('launch').addEventListener('click', requestLaunch);
 $('reset').addEventListener('click', () => { clearImpact(); hideScars(); refreshHtml(); renderResults(); $('launch').disabled = false; });
 $('share').addEventListener('click', async () => {
   const p = params();
   const u = new URL(location.href);
   u.search = new URLSearchParams({ d: p.diameter, rho: p.density, v: p.velocity, angle: p.angle, lat: p.lat, lng: p.lng, target: p.target }).toString();
   try { await navigator.clipboard.writeText(u.toString()); toast('Đã sao chép đường dẫn', 'Gửi cho bạn bè để họ xem cùng kịch bản.', 'ok'); }
-  catch { prompt('Sao chép đường dẫn:', u.toString()); }
+  catch { prompt(tr('Sao chép đường dẫn:'), u.toString()); }
 });
 bindSoundToggle($('sound'));
 $('advBtn').addEventListener('click', e => {
@@ -620,14 +750,16 @@ function runEvent(id) {
   if (!ev || anim) return;
   applyParams(ev.params, ev);
   state.scenario = ev;
-  $('scenarioName').innerHTML = `${ev.name} · <a href="${ev.wiki}" target="_blank" rel="noopener">Wikipedia ↗</a>`;
+  $('scenarioName').innerHTML = `${ev.name} · <a href="${isEn && ev.wikiEn ? ev.wikiEn : ev.wiki}" target="_blank" rel="noopener">Wikipedia ↗</a>`;
   document.querySelectorAll('#events .chip').forEach(c => c.classList.toggle('on', c.dataset.id === id));
   if (!pres) toast(ev.name, ev.text, 'info', 6000);
-  if (!pres && dog && !dog.muted) setTimeout(() => dog.say(`${ev.name}: nổ trên không hay tạo hố? Đoán thử nhé!`, 'think'), 400);
+  if (!pres && dog && !dog.muted && !predictOn()) setTimeout(() => dog.say(`${ev.name}: nổ trên không hay tạo hố? Đoán thử nhé!`, 'think'), 400);
   clearImpact(); refreshHtml(); onParamChange();
-  setTimeout(launch, 200);
+  if (!pres) report('impact', 'event', ev, { groups: markSeen('groups', ev.group) });
+  setTimeout(pres ? launch : requestLaunch, 200);
 }
-$('events').innerHTML = HISTORIC_EVENTS.map(e => `<button class="chip" data-id="${e.id}" data-tip-title="${e.name}" data-tip="${e.text}">${e.name}</button>`).join('');
+$('events').innerHTML = EVENT_GROUPS.map(g => `<div class="ev-group"><span class="ev-label">${g.label}</span>${HISTORIC_EVENTS.filter(e => e.group === g.id)
+  .map(e => `<button class="chip" data-id="${e.id}" data-tip-title="${e.name}" data-tip="${e.text}">${e.name}</button>`).join('')}</div>`).join('');
 // ---------------------------------------------------------------------------
 //  Mối đe doạ thật (NASA/JPL Sentry, tải sẵn lúc build)
 // ---------------------------------------------------------------------------
@@ -770,6 +902,7 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
     const p = r.p;
     return `${fmt.energy(r.energyMt)} — ${r.isAirburst ? `vỡ ở ${fmt.num(r.breakupAlt / 1000, 1)} km vì không khí ép mạnh hơn độ bền đá` : r.crater ? `tạo hố ${fmt.dist(r.crater.diameter)}` : 'bị nước hãm lại'}. Cứ ~${fmt.years(r.recurrenceYears)} mới có một vụ.`;
   } });
+  onMissionDone(m => { toast(`🏅 Hoàn thành: ${m.title}`, m.why, 'ok', 9000); dog?.celebrate(`Nhiệm vụ "${m.title}" xong rồi! Mở 🏅 Hành trình để xem vì sao nhé.`); });
   if (innerWidth < 900) $('resultPanel').classList.add('m-hide');
   initDebug({
     renderer: world.renderer(), expose: { G, world, state, scars },

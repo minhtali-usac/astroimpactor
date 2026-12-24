@@ -77,3 +77,19 @@ body.presenting { --topbar-h: 0px; --footer-h: 0px; }
 .scar-key .pop-toggle { flex-basis: 100%; display: flex; align-items: center; gap: 7px; color: var(--text); cursor: pointer; }
 .scar-key .pop-toggle small { color: var(--muted); }
 .scar-key .pop-toggle input { accent-color: var(--brand); }
+
+/* Nếu bạn đứng ở… — diễn biến tại một điểm quan sát */
+.obs-sel { width: 100%; margin: 4px 0 8px; padding: 7px 10px; border-radius: 10px; background: var(--surface-2); color: var(--text); border: 1px solid var(--line-strong); font: inherit; font-size: 13px; }
+.obs-tl { list-style: none; margin: 0; padding: 0; }
+.obs-tl li { display: grid; grid-template-columns: 62px 22px 1fr; gap: 6px; align-items: start; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.obs-tl li:last-child { border-bottom: 0; }
+.obs-tl .t { font-family: var(--mono); font-size: 11.5px; color: var(--muted); padding-top: 1px; }
+.obs-tl .ic { font-size: 15px; line-height: 1.1; }
+.obs-tl b { font-size: 13px; }
+.obs-tl p { margin: 2px 0 0; color: var(--muted); line-height: 1.4; }
+
+/* Sự kiện lịch sử chia nhóm */
+#events { display: block; }
+.ev-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.ev-group + .ev-group { margin-top: 8px; }
+.ev-label { flex-basis: 100%; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
