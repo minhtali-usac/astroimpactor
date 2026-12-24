@@ -128,9 +128,12 @@ const visible = (page, sel) => page.$eval(sel, e => { const s = getComputedStyle
   check('Destroyer: bấm vùng để ẩn', await page.$eval('#results .zone', e => e.classList.contains('off')));
   // nhấp lên quả địa cầu để chọn vị trí (đợi hoạt cảnh hạ cánh xong: lúc đó nút thả bật lại)
   await page.waitForFunction(() => !document.getElementById('launch').disabled, { timeout: 30000 }).catch(() => {});
-  const lat0 = await page.$eval('#iLat', e => e.value);
-  await page.mouse.click(720, 450); await sleep(500);
-  check('Destroyer: nhấp quả địa cầu đổi toạ độ', (await page.$eval('#iLat', e => e.value)) !== lat0, `${lat0} → ${await page.$eval('#iLat', e => e.value)}`);
+  // nhấp lệch khỏi tâm: sau khi thả, camera đặt đúng điểm rơi vào giữa màn hình nên nhấp ở tâm sẽ ra lại toạ độ cũ
+  const ll = () => page.evaluate(() => `${document.getElementById('iLat').value},${document.getElementById('iLng').value}`);
+  const ll0 = await ll();
+  await page.mouse.click(860, 360); await sleep(500);
+  const ll1 = await ll();
+  check('Destroyer: nhấp quả địa cầu đổi toạ độ', ll1 !== ll0, `${ll0} → ${ll1}`);
   // đổi thông số
   await page.$eval('#iVel', e => { e.value = 40; e.dispatchEvent(new Event('input', { bubbles: true })); });
   await sleep(200);

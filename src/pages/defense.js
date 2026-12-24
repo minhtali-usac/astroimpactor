@@ -31,6 +31,18 @@ import { mountTopbar, initTooltips, initRanges, paintRange, initCollapsibles, in
 
 mountTopbar('defense', '', {
   question: 'Lực đẩy nhỏ có cứu được Trái Đất?',
+  tour: [
+  { title: 'Chào mừng tới Defender', text: 'Một tiểu hành tinh đang lao về Trái Đất. Nhiệm vụ của bạn là đẩy nó lệch đủ xa trước khi hết giờ.' },
+  { sel: '#difficulty', up: '.section', title: 'Chọn độ khó', text: 'Dễ, Vừa, Khó đổi kích thước tiểu hành tinh và thời gian cảnh báo. Mới chơi thì chọn Dễ.' },
+  { sel: '#sThreat', up: '.field', title: 'Mối đe doạ thật', text: 'Có thể chọn một vật thể có thật trong danh sách theo dõi Sentry của NASA/JPL, như Bennu hay 2024 YR4.' },
+  { sel: '#briefing', up: '.section', title: 'Phân tích trước nhiệm vụ', text: 'Cho biết với thiết lập hiện tại thì nhiệm vụ có khả thi không và cần bao nhiêu lực đẩy. Đọc kỹ trước khi bắt đầu.' },
+  { sel: '#bplane', up: '.panel', title: 'Mặt phẳng B', text: 'Điểm vàng là nơi tiểu hành tinh sẽ đi qua. Bạn thắng khi đẩy nó ra ngoài vòng đỏ đứt nét, vùng mà lực hút Trái Đất vẫn kéo nó vào.' },
+  { sel: '#start', title: 'Bắt đầu nhiệm vụ', text: 'Trong trận: phím R phóng tàu va chạm (kiểu DART), giữ Space bắn laser, P tạm dừng. Phóng càng sớm, độ lệch càng lớn.' },
+  { sel: '#journeyBtn', title: 'Nhiệm vụ & huy hiệu', text: 'Mỗi trang có vài nhiệm vụ nhỏ. Làm xong sẽ nhận huy hiệu, tiến độ được lưu ngay trên máy bạn.' },
+  { sel: '#glossaryBtn', title: 'Bảng thuật ngữ', text: 'Gặp chữ có gạch chân chấm thì rê chuột (hoặc chạm) để xem giải thích. Bảng này gom đủ các khái niệm.' },
+  { sel: '#mascot', title: 'Bạn đồng hành', text: 'Bấm vào chú chó để làm câu hỏi nhanh, đọc khái niệm chính của trang hoặc tắt lời nhắc.' },
+  { sel: '#helpBtn', title: 'Xem lại lúc nào cũng được', text: 'Nút Trợ giúp (phím ?) có tóm tắt cách dùng và nút mở lại hướng dẫn này. Chúc bạn khám phá vui!' },
+  ],
   help: `<ul class="about-list">
   <li><span>①</span><div><b>Thiết lập:</b> chọn độ khó hoặc tự chỉnh tiểu hành tinh, thời gian cảnh báo và phương tiện. Bảng "Phân tích trước nhiệm vụ" cho biết nhiệm vụ có khả thi.</div></li>
   <li><span>🚀</span><div><b>Tàu va chạm</b> (<kbd>R</kbd>): đẩy tiểu hành tinh bằng động lượng, kiểu DART. Phóng càng sớm, độ lệch càng lớn.</div></li>

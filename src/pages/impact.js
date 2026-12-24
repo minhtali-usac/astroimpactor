@@ -20,6 +20,21 @@ import { mountTopbar, initTooltips, initRanges, paintRange, initCollapsibles, in
 
 mountTopbar('impact', `<a class="hbtn" id="advBtn" href="./advanced.html" title="Chế độ nâng cao: ảnh vệ tinh + địa hình 3D thật, phóng tới tận thành phố"><span aria-hidden="true">🌐</span><span class="lbl">3D nâng cao</span></a><button type="button" class="hbtn" id="presentBtn" title="Chế độ trình chiếu (phím F)"><span aria-hidden="true">▶</span><span class="lbl">Trình chiếu</span></button>`, {
   question: 'Điều gì quyết định sức tàn phá?',
+  tour: [
+  { title: 'Chào mừng tới Destroyer', text: 'Ở đây bạn tự tạo một vụ va chạm rồi xem hậu quả, tính theo mô hình khoa học của Collins, Melosh và Marcus (2005).' },
+  { sel: '#events', up: '.section', title: 'Bắt đầu từ sự kiện có thật', text: 'Chọn Chelyabinsk, Tunguska hay Chicxulub để tái hiện. Mỗi sự kiện đã điền sẵn kích thước, vận tốc, vị trí.' },
+  { sel: '#iDiameter', up: '.section', title: 'Tự chỉnh thiên thạch', text: 'Đổi đường kính, thành phần (khối lượng riêng), vận tốc và góc rơi. Thử chỉ đổi một thông số mỗi lần để thấy nó quan trọng thế nào.' },
+  { sel: '#iLat', up: '.section', title: 'Chọn nơi rơi', text: 'Nhấp lên quả địa cầu hoặc nhập toạ độ. Đất liền hay biển được nhận diện tự động; rơi xuống biển có thêm sóng thần.' },
+  { sel: '#launch', title: 'Đoán rồi thả', text: 'Bấm Thả thiên thạch. Trước đó trang hỏi bạn đoán thử kết quả: đoán trước giúp nhớ lâu hơn, không có điểm trừ.' },
+  { sel: '#resultPanel', title: 'Đọc kết quả', text: 'Năng lượng, hố, quả cầu lửa, sóng xung kích, động đất, dân số trong từng vùng. Nhấp vào một vùng để ẩn hoặc hiện nó trên bản đồ.' },
+  { sel: '#share', title: 'Chia sẻ kịch bản', text: 'Sao chép đường dẫn chứa đúng các thông số bạn vừa chọn để gửi cho bạn bè hoặc cả lớp.' },
+  { sel: '#presentBtn', title: 'Trình chiếu cho lớp học', text: 'Chế độ trình chiếu (phím F) kể lại vụ va chạm theo từng bước, chữ to, hợp để chiếu lên màn hình.' },
+  { sel: '#advBtn', title: '3D nâng cao', text: 'Ảnh vệ tinh và địa hình 3D thật: phóng tới tận thành phố của bạn và xem hố lõm vào mặt đất.' },
+  { sel: '#journeyBtn', title: 'Nhiệm vụ & huy hiệu', text: 'Mỗi trang có vài nhiệm vụ nhỏ. Làm xong sẽ nhận huy hiệu, tiến độ được lưu ngay trên máy bạn.' },
+  { sel: '#glossaryBtn', title: 'Bảng thuật ngữ', text: 'Gặp chữ có gạch chân chấm thì rê chuột (hoặc chạm) để xem giải thích. Bảng này gom đủ các khái niệm.' },
+  { sel: '#mascot', title: 'Bạn đồng hành', text: 'Bấm vào chú chó để làm câu hỏi nhanh, đọc khái niệm chính của trang hoặc tắt lời nhắc.' },
+  { sel: '#helpBtn', title: 'Xem lại lúc nào cũng được', text: 'Nút Trợ giúp (phím ?) có tóm tắt cách dùng và nút mở lại hướng dẫn này. Chúc bạn khám phá vui!' },
+  ],
   help: `<ul class="about-list">
   <li><span>①</span><div><b>Chọn một sự kiện lịch sử</b> (Chelyabinsk, Tunguska, Chicxulub…) để tái hiện, hoặc tự nhập thông số.</div></li>
   <li><span>②</span><div><b>Thiên thạch:</b> đường kính, thành phần (khối lượng riêng), vận tốc vào khí quyển và góc so với mặt đất.</div></li>
@@ -134,6 +149,7 @@ function refreshHtml() {
 function updateTargetMarker() { refreshHtml(); }
 
 function pickLocation({ lat, lng }) {
+  lastPick = performance.now();
   state.observer = null; // điểm quan sát mặc định: thành phố gần điểm rơi nhất
   if (anim) return;
   els.lat.value = lat.toFixed(3); els.lng.value = lng.toFixed(3);
@@ -145,6 +161,26 @@ world.onGlobeClick(pickLocation);
 // các lớp vẽ đè (vùng ảnh hưởng, chấm đảo) chặn sự kiện nhấp của quả địa cầu ⇒ chuyển tiếp toạ độ
 world.onPolygonClick((_, __, c) => c && pickLocation(c));
 world.onPointClick((_, __, c) => c && pickLocation(c));
+// globe.gl chỉ biết vật dưới con trỏ sau vài khung hình: chạm/nhấp ngay mà chưa rê chuột (điện thoại, sau khi
+// vừa vẽ lại các vùng) thì lần nhấp đầu bị bỏ qua ⇒ tự quy đổi điểm nhấp ra toạ độ nếu globe.gl không xử lý
+let lastPick = 0;
+{
+  const cv = world.renderer().domElement;
+  let down = null;
+  cv.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+  cv.addEventListener('pointerup', e => {
+    if (!down || e.button !== 0) return;
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), long = performance.now() - down.t;
+    down = null;
+    if (moved > 6 || long > 600) return; // kéo để xoay, không phải nhấp
+    const t0 = performance.now(), r = cv.getBoundingClientRect();
+    setTimeout(() => {
+      if (lastPick >= t0 || anim) return;
+      const c = world.toGlobeCoords(e.clientX - r.left, e.clientY - r.top);
+      if (c) pickLocation(c);
+    }, 160);
+  });
+}
 
 // ---------------------------------------------------------------------------
 //  Vùng ảnh hưởng

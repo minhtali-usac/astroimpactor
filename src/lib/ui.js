@@ -1,5 +1,6 @@
 // Tiện ích giao diện dùng chung: header/footer theo nhận diện USAC, thông báo, chú giải,
 // hộp thoại, thanh trượt
+import { startTour, autoTour } from './tour.js';
 import { ABOUT_HTML } from './about.js';
 import { topbarButtonsHtml, mountLearn, term } from './learn.js';
 import { LANG, setLang, startI18n } from './i18n.js';
@@ -28,14 +29,17 @@ function docModal(id, title, bodyHtml) {
  * Header + footer + hộp thoại Giới thiệu/Trợ giúp + câu hỏi dẫn dắt.
  * @param {'solar'|'impact'|'defense'} active
  * @param {string} extraHtml nút riêng của trang (đặt trước Trợ giúp)
- * @param {{question?: string, help?: string}} opts
+ * @param {{question?: string, help?: string, tour?: Array<{sel?: string, up?: string, title: string, text: string}>}} opts
  */
 export function mountTopbar(active, extraHtml = '', opts = {}) {
   const bar = document.createElement('header');
   bar.className = 'topbar';
   bar.innerHTML = `
-    <a class="brand" href="./index.html" aria-label="IMPACTOR, CLB Thiên văn USAC">
-      <img class="brand-logo" src="./og-logo.png" alt="Logo CLB Thiên văn USAC" width="44" height="44">
+    <a class="brand" href="./index.html" aria-label="IMPACTOR, CLB Thiên văn USAC và nhóm giáo dục STELLAR">
+      <span class="brand-logos">
+        <img class="brand-logo" src="./og-logo.png" alt="Logo CLB Thiên văn USAC" title="CLB Thiên văn USAC" width="44" height="44">
+        <img class="brand-logo brand-logo-partner" src="./stellar-logo.png" alt="Logo nhóm giáo dục STELLAR" title="Nhóm giáo dục STELLAR" width="44" height="44">
+      </span>
       <span class="brand-text"><span class="brand-name">IMPACTOR</span><span class="brand-sub">Asteroid Impact Simulation</span></span>
     </a>
     <nav class="nav" aria-label="Phần mô phỏng">${PAGES.map((p, i) => `
@@ -73,7 +77,12 @@ export function mountTopbar(active, extraHtml = '', opts = {}) {
   startI18n();
   bar.querySelector('#aboutBtn').addEventListener('click', () => openModal('aboutModal'));
   if (opts.help) {
-    docModal('helpModal', 'Hướng dẫn sử dụng', opts.help);
+    const tourBtn = opts.tour ? `<button type="button" class="btn btn-primary tour-start" id="tourStart">▶ Xem hướng dẫn từng bước</button>` : '';
+    docModal('helpModal', 'Hướng dẫn sử dụng', tourBtn + opts.help);
+    if (opts.tour) {
+      document.getElementById('tourStart').addEventListener('click', () => { closeModal('helpModal'); setTimeout(() => startTour(active, opts.tour), 220); });
+      autoTour(active, opts.tour);
+    }
     bar.querySelector('#helpBtn').addEventListener('click', () => openModal('helpModal'));
     addEventListener('keydown', e => { if (e.key === '?' && !e.target.matches('input, select, textarea')) openModal('helpModal'); });
   }

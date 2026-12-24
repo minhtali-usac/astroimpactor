@@ -62,6 +62,20 @@ import plutoBump from '../images/plutobump2k.jpg';
 
 mountTopbar('solar', `<button type="button" class="hbtn" id="homeBtn" title="Về toàn cảnh (H)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span class="lbl">Toàn cảnh</span></button>`, {
   question: 'Vì sao một số tiểu hành tinh cần được theo dõi?',
+  tour: [
+  { title: 'Chào mừng tới Quan sát NEO', text: 'Đây là hệ Mặt Trời 3D với các tiểu hành tinh gần Trái Đất có thật, lấy từ NASA/JPL. Mình dẫn bạn đi một vòng khoảng một phút.' },
+  { sel: '.topbar .nav', title: 'Ba phần của IMPACTOR', text: 'Quan sát NEO để biết chúng ở đâu, Destroyer để thử một vụ va chạm, Defender để tập đẩy lệch tiểu hành tinh. Nên đi theo thứ tự 1 → 2 → 3.' },
+  { sel: '#search', title: 'Tìm một tiểu hành tinh', text: 'Gõ tên hoặc ký hiệu như Apophis, Bennu, 2024 YR4 rồi chọn trong danh sách. Phím tắt: /.' },
+  { sel: '#famous', title: 'Vật thể nổi tiếng', text: 'Bấm một tên để camera bay tới và mở bảng chi tiết: kích thước, quỹ đạo, lần tiếp cận gần.' },
+  { sel: '#classFilters', up: '.section', title: 'Lọc theo nhóm quỹ đạo', text: 'Apollo, Aten, Amor, Atira là bốn nhóm theo cách quỹ đạo cắt (hoặc không cắt) quỹ đạo Trái Đất. Tắt bớt để dễ nhìn.' },
+  { sel: '#colorMode', up: '.section', title: 'Tô màu', text: 'Tô theo nhóm, theo kích thước hoặc theo thang Palermo (mức nguy hiểm) để thấy bức tranh khác nhau.' },
+  { sel: '#timebar', title: 'Điều khiển thời gian', text: 'Phát hoặc dừng (Space), tua nhanh, tua ngược (← →). Nút Hôm nay đưa về đúng thời điểm thực.' },
+  { sel: '#scene', title: 'Xoay, phóng to, chọn', text: 'Kéo chuột để xoay, cuộn để phóng to. Nhấp vào một chấm sáng để chọn tiểu hành tinh đó. Phím H về toàn cảnh.' },
+  { sel: '#journeyBtn', title: 'Nhiệm vụ & huy hiệu', text: 'Mỗi trang có vài nhiệm vụ nhỏ. Làm xong sẽ nhận huy hiệu, tiến độ được lưu ngay trên máy bạn.' },
+  { sel: '#glossaryBtn', title: 'Bảng thuật ngữ', text: 'Gặp chữ có gạch chân chấm thì rê chuột (hoặc chạm) để xem giải thích. Bảng này gom đủ các khái niệm.' },
+  { sel: '#mascot', title: 'Bạn đồng hành', text: 'Bấm vào chú chó để làm câu hỏi nhanh, đọc khái niệm chính của trang hoặc tắt lời nhắc.' },
+  { sel: '#helpBtn', title: 'Xem lại lúc nào cũng được', text: 'Nút Trợ giúp (phím ?) có tóm tắt cách dùng và nút mở lại hướng dẫn này. Chúc bạn khám phá vui!' },
+  ],
   help: `<ul class="about-list">
   <li><span>🖱</span><div><b>Xoay · thu phóng:</b> kéo chuột để xoay, cuộn để phóng to; nhấp vào hành tinh hoặc một chấm sáng (tiểu hành tinh) để xem chi tiết và bay tới đó.</div></li>
   <li><span>🔎</span><div><b>Tìm kiếm:</b> gõ tên hoặc ký hiệu (Apophis, Bennu, 2024 YR4…) — phím <kbd>/</kbd>.</div></li>
